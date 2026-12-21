@@ -88,12 +88,13 @@ def message(number, channel, name, text, flags=4):
 
 def notices():
     """Benachrichtigung mit Antwort, so wie sie auch Android Auto nutzt."""
-    dump = lambda: phone.shell('dumpsys', 'notification', '--noredact').split('Snoozed')[0]
-    posted = lambda: [n for n in dump().split('NotificationRecord(')[1:] if 'pkg=de.wlanfunk' in n and 'channel=chat' in n]
+    # Nummern der sichtbaren Chat-Benachrichtigungen: 10 + Kanal
+    posted = lambda: [int(i) for i in re.findall(r'\|de\.wlanfunk\|(\d+)\|', phone.shell('cmd', 'notification', 'list')) if int(i) > 10]
+    check(not posted(), 'Bei offener App keine Einblendung')
     phone.shell('input', 'keyevent', 'KEYCODE_HOME'); time.sleep(2)
     message(3, 5, 'Testgerät', 'Wo seid ihr?'); time.sleep(4)
-    n = posted()
-    check(len(n) == 1 and 'MessagingStyle' in n[0] and 'Wo seid ihr?' in n[0] and 'Antworten' in n[0] and 'Gelesen' in n[0], 'Benachrichtigung mit Antworten und Gelesen')
+    dump = phone.shell('dumpsys', 'notification', '--noredact')
+    check(posted() == [15] and all(t in dump for t in ('MessagingStyle', 'Antworten', 'Gelesen')), f'Benachrichtigung mit Antworten und Gelesen {posted()}')
     phone.shell('cmd', 'statusbar', 'expand-notifications'); time.sleep(3)
     print('UI', phone.text())
     if not phone.tap('Antworten'): check(False, 'Antwort-Taste in der Benachrichtigung')
@@ -102,13 +103,14 @@ def notices():
     print('UI', phone.text())
     check(any('Bin-gleich-da' in m for m in sent), f'Antwort wird gesendet {sent}')
     message(4, 6, 'Testgerät', 'Test sechs'); time.sleep(3)
+    check(16 in posted(), 'Zweiter Kanal meldet sich getrennt')
     phone.shell('am', 'startservice', '-n', 'de.wlanfunk/.ReplyService', '-a', 'de.wlanfunk.READ', '--ei', 'channel', '6'); time.sleep(3)
-    check(not any('Test sechs' in n for n in posted()), 'Gelesen entfernt die Benachrichtigung')
+    check(16 not in posted(), 'Gelesen entfernt die Benachrichtigung')
     phone.shell('cmd', 'statusbar', 'collapse'); time.sleep(1)
     phone.start(); time.sleep(3)
     check(phone.shows('Kanal 5, 2 Nachrichten |') and phone.shows('Kanal 6, 1 Nachricht |'), 'Beantwortet und gelesen, auch in der App')
     tap('Kanal 5'); check(phone.shows('Bin-gleich-da'), 'Antwort steht im Chat'); time.sleep(1)
-    check(not posted(), 'Oeffnen des Kanals entfernt die Benachrichtigung')
+    check(not posted(), f'Oeffnen des Kanals entfernt die Benachrichtigung {posted()}')
 
 def chat():
     tap('Funk einschalten'); check(phone.shows('Hier: Testgerät', 20), 'Erneut einschalten')

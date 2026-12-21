@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
 
 import androidx.core.app.NotificationChannelCompat;
 import androidx.core.app.NotificationCompat;
@@ -45,6 +47,16 @@ final class ChatNotices {
         nm.notify(FIRST_ID + channel, new NotificationCompat.Builder(c, GROUP).setSmallIcon(R.drawable.ic_stat).setStyle(style)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(open).setAutoCancel(true).setSilent(silent).addAction(reply).addAction(read).build());
+    }
+
+    /** Ist das Handy gerade mit Android Auto verbunden? */
+    static boolean inCar(Context c) {
+        try (Cursor q = c.getContentResolver().query(Uri.parse("content://androidx.car.app.connection"),
+                new String[]{"CarConnectionState"}, null, null, null)) {
+            return q != null && q.moveToFirst() && q.getInt(0) != 0;
+        } catch (RuntimeException e) {
+            return false; // Android Auto ist nicht installiert
+        }
     }
 
     private static PendingIntent service(Context c, String action, int channel, int mutability) {

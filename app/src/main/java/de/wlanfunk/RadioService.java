@@ -56,7 +56,9 @@ public final class RadioService extends Service {
     }
 
     private void announce(Radio r, int channel) {
-        if (r != radio || MainActivity.visible && channel == channel(this)) return; // wird gerade angezeigt
+        if (r != radio) return;
+        // In der offenen App zeigen es die Kacheln; eine Einblendung wuerde sie verdecken. Im Auto wird trotzdem vorgelesen
+        if (MainActivity.visible && !ChatNotices.inCar(this)) return;
         ChatNotices.show(this, r.mesh, channel, r.mesh.chat.unread(channel), false);
     }
 
