@@ -44,7 +44,7 @@ def tap(part):
 # ---- simuliertes Geraet ----
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(('172.17.0.1', 47474))  # Docker-Adresse des Runners; Android verwirft Absender 127.0.0.1
-seen, alive, channel = [], True, 1
+alive, channel = True, 1
 
 def packet(kind, seq, payload):
     return struct.pack('>IBBII', 0x57464B31, kind, channel, 4711, seq, ) + payload
@@ -54,14 +54,15 @@ def beacon():
         sock.sendto(packet(1, 0, 'Testgerät'.encode()), ('127.0.0.1', 47475))
         time.sleep(1)
 
-def listen():
-    while alive:
-        d = sock.recv(4096)
-        seen.append((time.time(), d[4], d[5], struct.unpack('>I', d[10:14])[0], d[14:]))
-
 def count(kind, seconds):
-    time.sleep(0.5); start = time.time(); time.sleep(seconds)
-    return [p for p in list(seen) if p[1] == kind and p[0] >= start]
+    """Pakete, die die App an das simulierte Geraet sendet, mitgelesen im Android-System."""
+    time.sleep(0.5)
+    x = adb('shell', f'timeout {seconds} tcpdump -nxi any udp and dst host 172.17.0.1 and dst port 47474 2>/dev/null')
+    found = []
+    for block in re.split(r'\n(?=\d\d:)', x):
+        d = bytes.fromhex(''.join(re.findall(r'(?m)^\s+0x[0-9a-f]+:\s+(.*)$', block)).replace(' ', ''))[28:]
+        if d[:4] == b'WFK1' and d[4] == kind: found.append((d[5], struct.unpack('>I', d[10:14])[0], d[14:]))
+    return found
 
 def tone(seconds):
     for i in range(int(seconds * 50)):
@@ -74,21 +75,22 @@ print(adb('install', 'wlan-funk.apk'))
 for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
 adb('logcat', '-c')
 adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity')
+print(adb('root')); time.sleep(3); adb('wait-for-device')
 print(adb('emu', 'redir', 'add', 'udp:47475:47474'))
 try:
     check(wait('Funk einschalten', 30), 'App startet')
     show('Start')
     tap('Funk einschalten')
     check(wait('Mikrofon ist an'), 'Funk laeuft')
-    for f in (beacon, listen): threading.Thread(target=f, daemon=True).start()
+    threading.Thread(target=beacon, daemon=True).start()
     check(wait('Testgerät'), 'Geraet gefunden')
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
     b = count(1, 3)
-    check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][4].decode() if b else '-'))
+    check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2].decode() if b else '-'))
     a = count(2, 4)
     check(160 <= len(a) <= 260, f'Dauerhafte Tonuebertragung ({len(a) / 4:.0f} Pakete/s, soll 50)')
-    check(all(len(p[4]) == 640 for p in a) and len({p[3] for p in a}) == len(a), 'Tonpakete vollstaendig, ohne Doppelte')
+    check(all(len(p[2]) == 640 for p in a) and len({p[1] for p in a}) == len(a) > 0, 'Tonpakete vollstaendig, ohne Doppelte')
     t = threading.Thread(target=tone, args=(12,)); t.start()
     check(wait('Testgerät spricht'), 'Empfangener Ton wird erkannt'); t.join()
     print(''.join(l + '\n' for l in adb('shell', 'dumpsys', 'media.audio_flinger').splitlines() if 'nderrun' in l)[:400])
