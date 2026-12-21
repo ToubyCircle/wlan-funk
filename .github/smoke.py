@@ -94,7 +94,7 @@ try:
     check(wait('Testgerät'), 'Geraet gefunden')
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
-    b = count(1, 3)
+    b = count(1, 7)
     check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2][1 + 4 * b[0][2][0]:].decode() if b else '-'))
     a = count(2, 4)
     check(40 <= rate(a) <= 60, f'Dauerhafte Tonuebertragung ({rate(a):.0f} Pakete/s, soll 50)')
