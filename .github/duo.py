@@ -55,5 +55,28 @@ for d in (A, B):
     for t, _ in screen(d): print('DUO', d, '\n  DIAG ' + t.replace('\n', '\n  DIAG '))
     log = adb(d, 'logcat', '-d')
     for l in [l for l in log.splitlines() if ' wlanfunk' in l or 'FATAL' in l or ('NearbyConnections' in l and re.search(r' [WE] ', l)) and 'NEARBY_WIFI' not in l][-40:]: print('DUO', l[:260])
+def text(dev): return ' | '.join(t.replace('\n', ' ') for t, _ in screen(dev))
+print('DUO ---- beide ohne WLAN ----')
+for d in (A, B):
+    adb(d, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'); adb(d, 'logcat', '-c')
+    for l in adb(d, 'shell', 'cmd', 'wifi', 'list-networks').splitlines():
+        if re.match(r'\d+ ', l): print('DUO', d, l, adb(d, 'shell', 'cmd', 'wifi', 'forget-network', l.split()[0]).strip())
+    for _ in range(3): adb(d, 'shell', 'input', 'swipe', '160', '150', '160', '520')
+time.sleep(12)
+start = time.time(); alone = False; paths = set()
+while time.time() - start < 240:
+    a, b = text(A), text(B); calm(B)
+    if 'Ben' in a and 'Anna' in b:
+        if not alone: print('DUO ohne WLAN verbunden nach', int(time.time() - start) + 12, 's'); print('DUO A:', a[:160]); print('DUO B:', b[:160])
+        alone = True; paths.add('Bluetooth' if '(Bluetooth)' in a else 'Wi-Fi Direct')
+        if len(paths) > 1: break
+    time.sleep(6)
+print('DUO ohne WLAN genutzte Wege:', sorted(paths) or 'KEINER')
+for d in (A, B):
+    for _ in range(3): adb(d, 'shell', 'input', 'swipe', '160', '520', '160', '100')
+    time.sleep(1); tap(d, 'Diagnose')
+    for t, _ in screen(d):
+        if 'Android' in t: print('DUO', d, '\n  DIAG ' + t.replace('\n', '\n  DIAG '))
+    for l in [l for l in adb(d, 'logcat', '-d').splitlines() if ' wlanfunk' in l][-40:]: print('DUO', l[:220])
 adb(B, 'emu', 'kill')
-sys.exit(0 if ok else 1)
+sys.exit(0 if ok and alone else 1)
