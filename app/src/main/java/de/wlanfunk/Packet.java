@@ -17,12 +17,6 @@ final class Packet {
                 .put((byte) ttl).put((byte) channel).putInt(origin).putInt(via).putInt(seq).put(payload).array();
     }
 
-    /** Gueltiges Paket eines anderen Geraets? Fuer die Diagnose. */
-    static boolean isForeign(byte[] data, int length, int me) {
-        Packet p = decode(data, 0, length);
-        return p != null && p.via != me;
-    }
-
     /** Liefert null, wenn das Paket nicht von dieser App stammt oder beschaedigt ist. */
     static Packet decode(byte[] data, int offset, int length) {
         if (length < HEADER) return null;

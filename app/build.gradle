@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode build
-        versionName "5.${build}"
+        versionName "${project.property('app.major')}.${build}"
     }
     signingConfigs {
         // Fester Test-Schluessel, damit sich neue Versionen ueber alte installieren lassen.
@@ -21,6 +21,19 @@ android {
             keyPassword 'android'
         }
     }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    lint {
+        textReport true
+        // Bewusst so: feste Hochkant-Ansicht, deutsche Texte im Code, Versionen werden von Hand angehoben
+        disable 'LockedOrientationActivity', 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -30,4 +43,5 @@ android {
 dependencies {
     implementation 'com.google.android.gms:play-services-nearby:19.3.0' // Verbindungen ohne WLAN
     implementation 'com.google.zxing:core:3.5.3' // QR-Code
+    testImplementation 'junit:junit:4.13.2'
 }

@@ -35,7 +35,7 @@ public final class ServerService extends Service {
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wlanfunk:server");
         wakeLock.acquire();
         wifiLock = getApplicationContext().getSystemService(WifiManager.class)
-                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "wlanfunk");
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "wlanfunk:server");
         wifiLock.acquire();
         try {
             server = new WebServer(new File(getFilesDir(), "server.p12"), asset("index.html"), asset("landing.html"));
@@ -56,12 +56,13 @@ public final class ServerService extends Service {
         }
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+    // Aus dem Hintergrund duerfte Android ihn nicht neu starten, das endete in einem Absturz
+    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
 
     @Override public void onDestroy() {
         WebServer s = server;
         server = null;
-        if (s != null) new Thread(s::stop).start(); // Netzwerk darf nicht in den UI-Thread
+        if (s != null) s.stop();
         wakeLock.release();
         wifiLock.release();
         super.onDestroy();

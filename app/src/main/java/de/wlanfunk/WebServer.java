@@ -23,6 +23,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 /** Kleiner Webserver: Startseite ueber HTTP, Funkseite und Vermittlung ueber HTTPS. */
 final class WebServer {
@@ -53,11 +54,14 @@ final class WebServer {
         new Thread(() -> accept(https), "https").start();
     }
 
+    /** Gibt die Ports sofort frei; offene Verbindungen enden im Hintergrund, weil TLS dabei noch sendet. */
     void stop() {
         close(http);
         close(https);
-        for (Socket s : open) close(s);
         pool.shutdownNow();
+        new Thread(() -> {
+            for (Socket s : open) close(s);
+        }, "server-ende").start();
     }
 
     private static void close(Closeable c) {
@@ -74,6 +78,7 @@ final class WebServer {
             try {
                 s = server.accept();
             } catch (IOException e) {
+                LockSupport.parkNanos(50_000_000); // etwa zu viele offene Verbindungen
                 continue;
             }
             InetAddress a = s.getInetAddress();

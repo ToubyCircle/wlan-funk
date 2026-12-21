@@ -101,7 +101,14 @@ final class Direct {
                         rest(1500);
                     }
                     break;
-                default: // Gast: bleibt, solange die Gruppe besteht
+                case GUEST:
+                    if (mesh.hasAnyFastLink()) until = now() + 15_000;
+                    else { // Gruppe besteht noch, aber niemand antwortet
+                        manager.removeGroup(channel, null);
+                        openNext = random.nextBoolean();
+                        rest(1500);
+                    }
+                    break;
             }
         } catch (RuntimeException e) {
             last = e.getClass().getSimpleName();
@@ -154,9 +161,9 @@ final class Direct {
                 if (state != State.OPENING && state != State.HOST) return;
                 if (state != State.HOST) enter(State.HOST, 20_000 + random.nextInt(25_000));
                 last = "";
-                manager.requestGroupInfo(channel, g -> guests = g == null ? 0 : g.getClientList().size());
+                countGuests();
             } else if (formed) {
-                if (state != State.GUEST) enter(State.GUEST, 0);
+                if (state != State.GUEST) enter(State.GUEST, 30_000);
                 last = "";
             } else if (state == State.HOST || state == State.GUEST) {
                 guests = 0;
@@ -166,7 +173,13 @@ final class Direct {
         });
     }
 
-    boolean connected() { return state == State.GUEST || state == State.HOST && guests > 0; }
+    private void countGuests() {
+        try {
+            manager.requestGroupInfo(channel, g -> guests = g == null ? 0 : g.getClientList().size());
+        } catch (SecurityException e) {
+            last = "Berechtigung fehlt";
+        }
+    }
 
     String diagnosis() {
         String s = state == State.HOST ? "Gastgeber, " + guests + " Gäste" : state == State.GUEST ? "Gast"

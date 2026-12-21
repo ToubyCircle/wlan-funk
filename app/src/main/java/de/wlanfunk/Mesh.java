@@ -61,6 +61,8 @@ final class Mesh {
     private final byte[] name;
     private final LongSupplier clock;
     private final Map<Integer, Node> nodes = new ConcurrentHashMap<>();
+    /** Abgemeldete Geraete: verspaetete Pakete duerfen sie nicht wieder auftauchen lassen. Kennungen gelten nur einmal. */
+    private final Set<Integer> departed = new HashSet<>();
     private volatile int channel;
     private int beaconSeq, soundSeq;
 
@@ -134,11 +136,11 @@ final class Mesh {
         for (Node n : nodes.values()) if (link(n) != null) ids.add(n.id);
         ByteBuffer b = ByteBuffer.allocate(1 + ids.size() * 4 + name.length).put((byte) ids.size());
         for (int i : ids) b.putInt(i);
-        emit(Packet.BEACON, 0, beaconSeq++, b.put(name).array(), announce);
+        emit(Packet.BEACON, b.put(name).array(), announce);
     }
 
     synchronized void bye(Collection<? extends Link> announce) {
-        emit(Packet.BYE, 0, beaconSeq++, new byte[0], announce);
+        emit(Packet.BYE, new byte[0], announce);
     }
 
     /** Stille geht nur an direkte WLAN-Nachbarn, Sprache an alle. */
@@ -162,8 +164,8 @@ final class Mesh {
         return p;
     }
 
-    private void emit(int type, int flags, int seq, byte[] payload, Collection<? extends Link> announce) {
-        Packet p = own(type, flags, seq, payload);
+    private void emit(int type, byte[] payload, Collection<? extends Link> announce) {
+        Packet p = own(type, 0, beaconSeq++, payload);
         for (Link l : announce) pass(p, l);
         for (Node n : nodes.values()) {
             Link l = link(n);
@@ -180,9 +182,15 @@ final class Mesh {
 
     // ---- Empfangen und Weiterleiten ----
 
-    synchronized void receive(byte[] data, int offset, int length, Link from) {
+    /** Liefert, ob das Paket von einem anderen Geraet mit dieser App stammt. */
+    synchronized boolean receive(byte[] data, int offset, int length, Link from) {
         Packet p = Packet.decode(data, offset, length);
-        if (p == null || p.via == id) return;
+        if (p == null || p.via == id) return false;
+        if (!departed.contains(p.via)) process(p, from);
+        return true;
+    }
+
+    private void process(Packet p, Link from) {
         long now = clock.getAsLong();
         Node via = node(p.via);
         if (via == null) return;
@@ -194,7 +202,7 @@ final class Mesh {
             via.fastSeen = now;
         }
         via.seen = now;
-        if (p.origin == id) return;
+        if (p.origin == id || departed.contains(p.origin)) return;
         Node origin = node(p.origin);
         if (origin == null || !(p.type == Packet.AUDIO ? origin.sounds : origin.beacons).accept(p.seq)) return;
         origin.seen = now;
@@ -208,7 +216,11 @@ final class Mesh {
         }
         boolean worth = p.type != Packet.AUDIO || (p.flags & Packet.VOICE) != 0;
         if (p.ttl > 1 && worth) forward(p, via);
-        if (p.type == Packet.BYE) nodes.remove(p.origin);
+        if (p.type == Packet.BYE) {
+            nodes.remove(p.origin);
+            if (departed.size() > 500) departed.clear();
+            departed.add(p.origin);
+        }
     }
 
     private void forward(Packet p, Node via) {

@@ -35,6 +35,7 @@ import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -52,10 +53,10 @@ final class Radio {
         final boolean talking, bluetooth;
         final int relays;
         Contact(String name, boolean talking, int relays, boolean bluetooth) {
-            this.bluetooth = bluetooth;
             this.name = name;
             this.talking = talking;
             this.relays = relays;
+            this.bluetooth = bluetooth;
         }
     }
 
@@ -203,12 +204,13 @@ final class Radio {
 
     boolean micFailed() { return micFailed; }
 
-    boolean hasNetwork() { return !subnets.isEmpty(); }
-
     /** Alle Geraete auf dem eigenen Kanal. */
     List<Contact> contacts() {
         List<Contact> out = new ArrayList<>();
-        for (Mesh.Node n : mesh.onChannel()) out.add(new Contact(n.name, mesh.talking(n), mesh.relays(n), mesh.relays(n) == 0 && !mesh.hasFastLink(n.id)));
+        for (Mesh.Node n : mesh.onChannel()) {
+            int relays = mesh.relays(n);
+            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id)));
+        }
         out.sort((a, b) -> a.name.compareTo(b.name));
         return out;
     }
@@ -239,11 +241,10 @@ final class Radio {
                 while (running) {
                     DatagramPacket d = new DatagramPacket(buf, buf.length);
                     s.receive(d);
-                    if (Packet.isForeign(buf, d.getLength(), mesh.id)) {
+                    if (mesh.receive(buf, 0, d.getLength(), udpLink(d.getAddress()))) {
                         (viaWifi ? wifiIn : localIn).incrementAndGet();
                         lastSender = d.getAddress().getHostAddress();
                     }
-                    mesh.receive(buf, 0, d.getLength(), udpLink(d.getAddress()));
                 }
             } catch (IOException e) {
                 if (running && !"Socket closed".equals(e.getMessage())) lastError = "Empfang: " + e.getMessage();
@@ -328,7 +329,6 @@ final class Radio {
     }
 
     private void send(byte[] data, InetAddress to) {
-        if (to == null) return;
         boolean viaWifi = wifi != null;
         for (Subnet s : subnets)
             if (s.contains(to)) {
@@ -341,8 +341,8 @@ final class Radio {
             socket.send(new DatagramPacket(data, data.length, to, PORT));
             sent.incrementAndGet();
         } catch (IOException e) {
+            // Kein erneuter Versuch: verlorene Pakete werden als kurze Stille wiedergegeben
             lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
-            // UDP: verlorene Pakete werden als kurze Stille wiedergegeben
         }
     }
 
@@ -384,6 +384,7 @@ final class Radio {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         while (running) {
             if (muted) {
+                micFailed = false;
                 pause(50);
                 continue;
             }
@@ -432,6 +433,18 @@ final class Radio {
 
     private void playLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        while (running) {
+            try {
+                play();
+            } catch (RuntimeException e) {
+                Log.w("wlanfunk", "Wiedergabe", e); // etwa nach Neustart des Tondienstes: neu oeffnen
+                lastError = "Wiedergabe: " + e.getMessage();
+                pause(1000);
+            }
+        }
+    }
+
+    private void play() {
         int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
@@ -447,14 +460,15 @@ final class Radio {
         try {
             track.play();
             while (running) {
-                java.util.Arrays.fill(mix, 0);
+                Arrays.fill(mix, 0);
                 for (Mesh.Node n : mesh.onChannel()) {
                     short[] f = n.jitter.poll();
                     if (f != null) for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
                 for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
                 // write() blockiert und gibt so den 20-ms-Takt vor
-                if (track.write(out, 0, out.length) < 0) pause(20);
+                int n = track.write(out, 0, out.length);
+                if (n < 0) throw new IllegalStateException("Schreibfehler " + n);
             }
         } finally {
             track.release();

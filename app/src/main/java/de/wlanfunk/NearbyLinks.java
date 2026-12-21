@@ -98,6 +98,7 @@ final class NearbyLinks {
         Attempt(int node) { this.node = node; }
     }
 
+    private final Context context;
     private final Mesh mesh;
     private final ConnectionsClient client;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -107,7 +108,6 @@ final class NearbyLinks {
     private final Map<String, Attempt> pending = new HashMap<>();
     private final Map<String, Integer> connected = new HashMap<>();
     private final List<String> history = new ArrayList<>();
-    private final Context context;
     private boolean advertising, discovering, closed;
     private String hint;
     private long retryAt;
@@ -115,7 +115,7 @@ final class NearbyLinks {
     NearbyLinks(Context c, Mesh mesh) {
         this.mesh = mesh;
         context = c.getApplicationContext();
-        client = Nearby.getConnectionsClient(c.getApplicationContext());
+        client = Nearby.getConnectionsClient(context);
         maintain();
         flush();
     }
@@ -162,13 +162,12 @@ final class NearbyLinks {
         advertising = true;
         client.startAdvertising(Integer.toHexString(mesh.id), SERVICE, lifecycle,
                         new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-                .addOnSuccessListener(v -> {
-                    note("sichtbar");
-                })
+                .addOnSuccessListener(v -> note("sichtbar"))
                 .addOnFailureListener(e -> {
                     advertising = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING;
-                    if (!advertising) retryAt = SystemClock.elapsedRealtime() + 10_000;
-                    if (!advertising) report("Sichtbarkeit", e);
+                    if (advertising) return;
+                    retryAt = SystemClock.elapsedRealtime() + 10_000;
+                    report("Sichtbarkeit", e);
                 });
     }
 
@@ -177,13 +176,12 @@ final class NearbyLinks {
         found.clear();
         client.startDiscovery(SERVICE, discovery,
                         new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-                .addOnSuccessListener(v -> {
-                    note("sucht");
-                })
+                .addOnSuccessListener(v -> note("sucht"))
                 .addOnFailureListener(e -> {
                     discovering = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING;
-                    if (!discovering) retryAt = SystemClock.elapsedRealtime() + 10_000;
-                    if (!discovering) report("Suche", e);
+                    if (discovering) return;
+                    retryAt = SystemClock.elapsedRealtime() + 10_000;
+                    report("Suche", e);
                 });
     }
 
