@@ -86,6 +86,9 @@ try:
     check(wait('Testgerät'), 'Geraet gefunden')
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
+    for c in ('timeout 3 tcpdump -ni any udp and port 47474 2>&1 | head -25', 'timeout 3 tcpdump -c 2 -nxi any udp and dst port 47474 2>&1',
+              'dumpsys media.audio_flinger | grep -iA12 "input thread"', 'logcat -d | grep -iE "AudioRecord|AudioFlinger|audio_hw|AudioPolicy" | tail -15'):
+        print('LOG $', c + '\nLOG ' + '\nLOG '.join(adb('shell', c).splitlines()), flush=True)
     b = count(1, 3)
     check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2].decode() if b else '-'))
     a = count(2, 4)
