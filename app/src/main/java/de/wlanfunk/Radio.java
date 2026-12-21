@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Funk von App zu App: findet Geraete im lokalen Netz und uebertraegt Sprache in beide Richtungen per UDP. */
 final class Radio {
@@ -66,12 +67,16 @@ final class Radio {
 
     /** Eine lokale Schnittstelle: WLAN, Hotspot oder Wi-Fi Direct. */
     private static final class Subnet {
-        final int address, mask;
+        final int address, mask, own;
+        final String name, text;
         final InetAddress broadcast;
         final boolean wifi;
-        Subnet(InterfaceAddress a, boolean wifi) {
+        Subnet(InterfaceAddress a, String name, boolean wifi) {
             mask = a.getNetworkPrefixLength() == 0 ? 0 : -1 << (32 - a.getNetworkPrefixLength());
-            address = number(a.getAddress()) & mask;
+            own = number(a.getAddress());
+            address = own & mask;
+            this.name = name;
+            text = a.getAddress().getHostAddress() + "/" + a.getNetworkPrefixLength();
             broadcast = a.getBroadcast();
             this.wifi = wifi;
         }
@@ -96,6 +101,8 @@ final class Radio {
     private volatile List<Subnet> subnets = Collections.emptyList();
     /** wifiSocket ist fest an das WLAN gebunden, localSocket erreicht Hotspot und Wi-Fi Direct. */
     private volatile DatagramSocket wifiSocket, localSocket;
+    private final AtomicInteger sent = new AtomicInteger(), wifiIn = new AtomicInteger(), localIn = new AtomicInteger();
+    private volatile String lastError = "keiner", lastSender = "niemand";
 
     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
         @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
@@ -227,16 +234,21 @@ final class Radio {
                 while (running) {
                     DatagramPacket d = new DatagramPacket(buf, buf.length);
                     s.receive(d);
+                    if (Packet.isForeign(buf, d.getLength(), mesh.id)) {
+                        (viaWifi ? wifiIn : localIn).incrementAndGet();
+                        lastSender = d.getAddress().getHostAddress();
+                    }
                     mesh.receive(buf, 0, d.getLength(), udpLink(d.getAddress()));
                 }
             } catch (IOException e) {
+                if (running && !"Socket closed".equals(e.getMessage())) lastError = "Empfang: " + e.getMessage();
                 pause(300); // Netzwechsel oder Port belegt: neu versuchen
             }
         }
     }
 
     private UdpLink udpLink(InetAddress a) {
-        if (udpLinks.size() > 200) udpLinks.clear();
+        if (udpLinks.size() > 2000) udpLinks.clear();
         return udpLinks.computeIfAbsent(a, UdpLink::new);
     }
 
@@ -249,14 +261,47 @@ final class Radio {
     }
 
     private void beaconLoop() {
-        while (running) {
+        for (int round = 0; running; round++) {
             scanInterfaces();
-            mesh.tick(announceLinks());
+            List<Mesh.Link> to = announceLinks();
+            // Manche Router verschlucken Rundrufe: dann jede Adresse des Netzes einzeln ansprechen
+            if (round % 10 == 3 && !mesh.hasAnyFastLink()) for (Subnet s : subnets) to.addAll(everyone(s));
+            mesh.tick(to);
             pause(1000);
         }
         mesh.bye(announceLinks());
         closeSocket(wifiSocket);
         closeSocket(localSocket);
+    }
+
+    private List<Mesh.Link> everyone(Subnet s) {
+        List<Mesh.Link> out = new ArrayList<>();
+        if (s.mask >>> 8 != 0xFFFFFF) return out; // nur Netze mit hoechstens 254 Geraeten
+        try {
+            for (int a = s.address + 1; a < (s.address | ~s.mask); a++)
+                if (a != s.own) out.add(udpLink(InetAddress.getByAddress(ByteBuffer.allocate(4).putInt(a).array())));
+        } catch (IOException ignored) {
+            // vier Bytes sind immer eine gueltige Adresse
+        }
+        return out;
+    }
+
+    /** Text zur Fehlersuche, den der Nutzer weitergeben kann. */
+    String diagnosis() {
+        StringBuilder b = new StringBuilder();
+        b.append("App ").append(BuildInfo.version(context)).append(", Android ").append(Build.VERSION.RELEASE)
+                .append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        b.append("WLAN: ").append(wifi == null ? "nicht verbunden" : wifiName).append('\n');
+        for (Subnet s : subnets) b.append("Netz ").append(s.name).append(": ").append(s.text).append('\n');
+        b.append("Gesendet ").append(sent).append(", empfangen WLAN ").append(wifiIn).append(", direkt ").append(localIn)
+                .append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
+                .append("\nGeräte: ").append(mesh.onChannel().size()).append(" auf Kanal, ")
+                .append(mesh.onOtherChannels()).append(" andere\n\n");
+        NearbyLinks n = nearby;
+        String[] missing = Permissions.missing(context, Permissions.mesh());
+        b.append("Mesh ohne WLAN: ").append(n == null ? "aus" : n.diagnosis());
+        for (String m : missing) b.append("\nFehlt: ").append(m.substring(m.lastIndexOf('.') + 1));
+        return b.toString();
     }
 
     private void scanInterfaces() {
@@ -266,7 +311,7 @@ final class Radio {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (InterfaceAddress a : ni.getInterfaceAddresses())
                     if (a.getAddress() instanceof Inet4Address && a.getBroadcast() != null) {
-                        Subnet s = new Subnet(a, ni.getName().equals(wifiName));
+                        Subnet s = new Subnet(a, ni.getName(), ni.getName().equals(wifiName));
                         found.add(s.wifi ? 0 : found.size(), s);
                     }
             }
@@ -288,7 +333,9 @@ final class Radio {
         if (socket == null) return;
         try {
             socket.send(new DatagramPacket(data, data.length, to, PORT));
-        } catch (IOException ignored) {
+            sent.incrementAndGet();
+        } catch (IOException e) {
+            lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
             // UDP: verlorene Pakete werden als kurze Stille wiedergegeben
         }
     }

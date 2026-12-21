@@ -1,6 +1,9 @@
 package de.wlanfunk;
 
+import android.bluetooth.BluetoothManager;
 import android.content.Context;
+import android.location.LocationManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,10 +26,13 @@ import com.google.android.gms.nearby.connection.PayloadTransferUpdate;
 import com.google.android.gms.nearby.connection.Strategy;
 
 import java.io.ByteArrayOutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,18 +92,28 @@ final class NearbyLinks {
         Found(int node) { this.node = node; }
     }
 
+    private static final class Attempt {
+        final int node;
+        final long since = SystemClock.elapsedRealtime();
+        Attempt(int node) { this.node = node; }
+    }
+
     private final Mesh mesh;
     private final ConnectionsClient client;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(); // Weiterleiten sendet ins Netz
     private final Map<String, Link> links = new ConcurrentHashMap<>();
     private final Map<String, Found> found = new HashMap<>();
-    private final Map<String, Integer> pending = new HashMap<>(), connected = new HashMap<>();
+    private final Map<String, Attempt> pending = new HashMap<>();
+    private final Map<String, Integer> connected = new HashMap<>();
+    private final List<String> history = new ArrayList<>();
+    private final Context context;
     private boolean advertising, discovering, closed;
-    private volatile String problem;
+    private String hint, advertiseError, discoverError;
 
     NearbyLinks(Context c, Mesh mesh) {
         this.mesh = mesh;
+        context = c.getApplicationContext();
         client = Nearby.getConnectionsClient(c.getApplicationContext());
         maintain();
         flush();
@@ -106,7 +122,9 @@ final class NearbyLinks {
     List<Link> links() { return new ArrayList<>(links.values()); }
 
     String status() {
-        if (problem != null) return problem;
+        if (hint != null) return "Mesh ohne WLAN: " + hint;
+        String error = advertiseError != null ? advertiseError : discoverError;
+        if (error != null && links.isEmpty()) return "Mesh ohne WLAN startet nicht (" + error + ").";
         int n = links.size();
         return n == 0 ? "Mesh ohne WLAN: sucht Handys in der Nähe …"
                 : "Mesh ohne WLAN: direkt mit " + n + (n == 1 ? " Handy" : " Handys") + " verbunden";
@@ -127,53 +145,107 @@ final class NearbyLinks {
         handler.postDelayed(this::flush, BUNDLE_MS);
     }
 
-    /** Startet Suche und Sichtbarkeit und verbindet sich mit gefundenen Geraeten; wiederholt sich selbst. */
+    /** Haelt Sichtbarkeit und Suche am Laufen und verbindet sich mit gefundenen Geraeten; wiederholt sich selbst. */
     private void maintain() {
-        handler.postDelayed(this::maintain, 5000);
-        String me = Integer.toHexString(mesh.id);
-        try {
-            if (!advertising) {
-                advertising = true;
-                client.startAdvertising(me, SERVICE, lifecycle,
-                                new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-                        .addOnSuccessListener(v -> problem = null)
-                        .addOnFailureListener(e -> {
-                            advertising = false;
-                            report(e);
-                        });
-            }
-            if (!discovering) {
-                discovering = true;
-                client.startDiscovery(SERVICE, discovery,
-                                new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
-                        .addOnFailureListener(e -> {
-                            discovering = false;
-                            report(e);
-                        });
-            }
-        } catch (RuntimeException e) {
-            report(e);
-        }
+        handler.postDelayed(this::maintain, 3000);
         long now = SystemClock.elapsedRealtime();
-        for (Map.Entry<String, Found> f : found.entrySet()) {
-            Found d = f.getValue();
-            if (connected.size() + pending.size() >= WANTED) break;
-            if (now < d.retryAt || connected.containsValue(d.node) || pending.containsValue(d.node)
-                    || mesh.hasFastLink(d.node)) continue;
-            // Nur eine Seite fragt an, sonst kollidieren die Anfragen; die andere hilft nach 20 s aus
-            if (mesh.id > d.node && now - d.since < 20_000) continue;
-            d.retryAt = now + 8000 + (mesh.id & 0xFFF);
-            pending.put(f.getKey(), d.node);
-            client.requestConnection(me, f.getKey(), lifecycle).addOnFailureListener(e -> pending.remove(f.getKey()));
+        pending.values().removeIf(p -> now - p.since > 25_000); // haengende Versuche nicht ewig mitzaehlen
+        hint = !bluetoothOn() ? "Bluetooth ist ausgeschaltet."
+                : Build.VERSION.SDK_INT < 31 && !locationOn() ? "Der Standort ist ausgeschaltet. Android braucht ihn für die Suche." : null;
+        try {
+            if (!advertising) advertise();
+            // Waehrend eines Verbindungsaufbaus pausiert die Suche, sonst scheitert er oft
+            boolean search = pending.isEmpty() && connected.size() < WANTED && (connected.isEmpty() || now / 1000 % 60 < 20);
+            if (search && !discovering) discover();
+            else if (!search && discovering) stopDiscovery();
+            connectNext(now);
+        } catch (RuntimeException e) {
+            report("Start", e);
         }
     }
 
-    private void report(Exception e) {
-        if (closed) return;
-        Log.w("wlanfunk", "Nearby", e);
-        int code = e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0;
-        if (code == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING || code == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) return;
-        problem = "Mesh ohne WLAN startet nicht. Sind Bluetooth und Standort an und die Google-Play-Dienste aktuell?";
+    private void advertise() {
+        advertising = true;
+        client.startAdvertising(Integer.toHexString(mesh.id), SERVICE, lifecycle,
+                        new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                .addOnSuccessListener(v -> {
+                    advertiseError = null;
+                    note("sichtbar");
+                })
+                .addOnFailureListener(e -> {
+                    advertising = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING;
+                    if (!advertising) advertiseError = report("Sichtbarkeit", e);
+                });
+    }
+
+    private void discover() {
+        discovering = true;
+        found.clear();
+        client.startDiscovery(SERVICE, discovery,
+                        new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                .addOnSuccessListener(v -> {
+                    discoverError = null;
+                    note("sucht");
+                })
+                .addOnFailureListener(e -> {
+                    discovering = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING;
+                    if (!discovering) discoverError = report("Suche", e);
+                });
+    }
+
+    private void stopDiscovery() {
+        client.stopDiscovery();
+        discovering = false;
+    }
+
+    private void connectNext(long now) {
+        if (!pending.isEmpty() || connected.size() >= WANTED) return;
+        for (Map.Entry<String, Found> f : found.entrySet()) {
+            Found d = f.getValue();
+            String endpoint = f.getKey();
+            if (now < d.retryAt || connected.containsValue(d.node) || mesh.hasFastLink(d.node)) continue;
+            // Nur eine Seite fragt an, sonst kollidieren die Anfragen; die andere hilft nach 15 s aus
+            if (mesh.id > d.node && now - d.since < 15_000) continue;
+            d.retryAt = now + 6000 + (mesh.id & 0xFFF);
+            pending.put(endpoint, new Attempt(d.node));
+            stopDiscovery();
+            note("verbinde mit " + Integer.toHexString(d.node));
+            client.requestConnection(Integer.toHexString(mesh.id), endpoint, lifecycle).addOnFailureListener(e -> {
+                pending.remove(endpoint);
+                report("Anfrage", e);
+            });
+            return;
+        }
+    }
+
+    private boolean bluetoothOn() {
+        BluetoothManager m = context.getSystemService(BluetoothManager.class);
+        return m != null && m.getAdapter() != null && m.getAdapter().isEnabled();
+    }
+
+    private boolean locationOn() {
+        return Build.VERSION.SDK_INT < 28 || context.getSystemService(LocationManager.class).isLocationEnabled();
+    }
+
+    private static int code(Exception e) { return e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0; }
+
+    private String report(String what, Exception e) {
+        Log.w("wlanfunk", "Nearby " + what + ": " + e);
+        String text = code(e) == 0 ? e.getClass().getSimpleName()
+                : code(e) + " " + ConnectionsStatusCodes.getStatusCodeString(code(e));
+        note(what + " fehlgeschlagen: " + text);
+        return text;
+    }
+
+    private void note(String text) {
+        history.add(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()) + " " + text);
+        if (history.size() > 12) history.remove(0);
+        Log.i("wlanfunk", "Nearby " + text);
+    }
+
+    String diagnosis() {
+        return "Bluetooth " + (bluetoothOn() ? "an" : "AUS") + ", Standort " + (locationOn() ? "an" : "aus")
+                + ", gefunden " + found.size() + ", verbunden " + connected.size() + "\n" + String.join("\n", history);
     }
 
     private static Integer parse(String name) {
@@ -187,7 +259,9 @@ final class NearbyLinks {
     private final EndpointDiscoveryCallback discovery = new EndpointDiscoveryCallback() {
         @Override public void onEndpointFound(String endpoint, DiscoveredEndpointInfo info) {
             Integer node = parse(info.getEndpointName());
-            if (node != null && node != mesh.id) found.put(endpoint, new Found(node));
+            if (node == null || node == mesh.id) return;
+            found.put(endpoint, new Found(node));
+            note("gefunden " + info.getEndpointName());
         }
         @Override public void onEndpointLost(String endpoint) { found.remove(endpoint); }
     };
@@ -200,18 +274,28 @@ final class NearbyLinks {
                 client.rejectConnection(endpoint);
                 return;
             }
-            pending.put(endpoint, node);
-            client.acceptConnection(endpoint, payloads).addOnFailureListener(e -> pending.remove(endpoint));
+            pending.put(endpoint, new Attempt(node));
+            client.acceptConnection(endpoint, payloads).addOnFailureListener(e -> {
+                pending.remove(endpoint);
+                report("Annahme", e);
+            });
         }
         @Override public void onConnectionResult(String endpoint, ConnectionResolution result) {
-            Integer node = pending.remove(endpoint);
-            if (closed || node == null || !result.getStatus().isSuccess()) return;
-            connected.put(endpoint, node);
+            Attempt a = pending.remove(endpoint);
+            int code = result.getStatus().getStatusCode();
+            note(result.getStatus().isSuccess() ? "verbunden" : "Verbindung abgelehnt: " + code + " " + ConnectionsStatusCodes.getStatusCodeString(code));
+            if (closed || !result.getStatus().isSuccess()) return;
+            if (a == null) {
+                client.disconnectFromEndpoint(endpoint); // zu spaet, der Versuch war schon aufgegeben
+                return;
+            }
+            connected.put(endpoint, a.node);
             links.put(endpoint, new Link(endpoint));
         }
         @Override public void onDisconnected(String endpoint) {
             connected.remove(endpoint);
             links.remove(endpoint);
+            note("getrennt");
         }
     };
 

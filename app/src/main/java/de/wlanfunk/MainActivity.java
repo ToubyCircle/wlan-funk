@@ -111,8 +111,8 @@ public final class MainActivity extends Activity {
         List<String> wanted = new ArrayList<>(Permissions.microphone());
         wanted.addAll(Permissions.notices());
         if (RadioService.meshWanted(this)) wanted.addAll(Permissions.mesh());
-        if (has(Permissions.microphone())) RadioService.start(this);
-        else requestPermissions(Permissions.missing(this, wanted), ASK_RADIO);
+        if (has(wanted)) RadioService.start(this);
+        else requestPermissions(Permissions.missing(this, wanted), ASK_RADIO); // gestartet wird danach auch ohne Mesh
         updateSoon();
     }
 

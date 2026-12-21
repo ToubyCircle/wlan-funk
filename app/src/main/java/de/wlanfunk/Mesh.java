@@ -97,6 +97,11 @@ final class Mesh {
         return l != null && !l.slow();
     }
 
+    boolean hasAnyFastLink() {
+        for (Node n : nodes.values()) if (hasFastLink(n.id)) return true;
+        return false;
+    }
+
     private Link link(Node n) {
         long now = clock.getAsLong();
         if (n.fast != null && now - n.fastSeen < LINK_TIMEOUT) return n.fast;

@@ -1,6 +1,8 @@
 package de.wlanfunk;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -19,7 +21,7 @@ final class RadioPage {
     private final MainActivity activity;
     final LinearLayout view;
     private final TextView channelView, status, contacts, meshStatus, directStatus;
-    private final Button main, off, mesh, direct;
+    private final Button main, off, mesh, direct, diagnosis;
 
     RadioPage(MainActivity a) {
         activity = a;
@@ -70,6 +72,8 @@ final class RadioPage {
             update();
         });
         directStatus = Ui.text(view, 15, Ui.MUTED, 10);
+        diagnosis = Ui.wide(view, "Diagnose", 56, 12);
+        diagnosis.setOnClickListener(v -> showDiagnosis());
     }
 
     private Button step(String label, String description, int delta) {
@@ -93,11 +97,21 @@ final class RadioPage {
                 .setNegativeButton("Abbrechen", null).show();
     }
 
+    private void showDiagnosis() {
+        if (RadioService.radio == null) return;
+        String text = RadioService.radio.diagnosis();
+        new AlertDialog.Builder(activity).setTitle("Diagnose").setMessage(text)
+                .setPositiveButton("Kopieren", (d, w) -> activity.getSystemService(ClipboardManager.class)
+                        .setPrimaryClip(ClipData.newPlainText("Diagnose", text)))
+                .setNegativeButton("Schließen", null).show();
+    }
+
     void update() {
         Radio r = RadioService.radio;
         Direct d = RadioService.direct;
         boolean on = r != null;
         Ui.set(channelView, String.valueOf(RadioService.channel(activity)));
+        diagnosis.setVisibility(on ? View.VISIBLE : View.GONE);
         off.setVisibility(on ? View.VISIBLE : View.GONE);
         direct.setVisibility(on && Direct.supported(activity) ? View.VISIBLE : View.GONE);
         String near = on ? r.nearbyStatus() : null;
