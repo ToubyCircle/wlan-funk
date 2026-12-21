@@ -109,7 +109,8 @@ final class NearbyLinks {
     private final List<String> history = new ArrayList<>();
     private final Context context;
     private boolean advertising, discovering, closed;
-    private String hint, advertiseError, discoverError;
+    private String hint;
+    private long retryAt;
 
     NearbyLinks(Context c, Mesh mesh) {
         this.mesh = mesh;
@@ -121,14 +122,7 @@ final class NearbyLinks {
 
     List<Link> links() { return new ArrayList<>(links.values()); }
 
-    String status() {
-        if (hint != null) return "Mesh ohne WLAN: " + hint;
-        String error = advertiseError != null ? advertiseError : discoverError;
-        if (error != null && links.isEmpty()) return "Mesh ohne WLAN startet nicht (" + error + ").";
-        int n = links.size();
-        return n == 0 ? "Mesh ohne WLAN: sucht Handys in der Nähe …"
-                : "Mesh ohne WLAN: direkt mit " + n + (n == 1 ? " Handy" : " Handys") + " verbunden";
-    }
+    String hint() { return hint; }
 
     void close() {
         closed = true;
@@ -150,13 +144,13 @@ final class NearbyLinks {
         handler.postDelayed(this::maintain, 3000);
         long now = SystemClock.elapsedRealtime();
         pending.values().removeIf(p -> now - p.since > 25_000); // haengende Versuche nicht ewig mitzaehlen
-        hint = !bluetoothOn() ? "Bluetooth ist ausgeschaltet."
-                : Build.VERSION.SDK_INT < 31 && !locationOn() ? "Der Standort ist ausgeschaltet. Android braucht ihn für die Suche." : null;
+        hint = !bluetoothOn() ? "Schalte Bluetooth ein, damit sich die Handys auch ohne WLAN finden."
+                : !locationOn() ? "Schalte den Standort ein. Android braucht ihn für die Suche ohne WLAN." : null;
         try {
-            if (!advertising) advertise();
+            if (!advertising && now >= retryAt) advertise();
             // Waehrend eines Verbindungsaufbaus pausiert die Suche, sonst scheitert er oft
             boolean search = pending.isEmpty() && connected.size() < WANTED && (connected.isEmpty() || now / 1000 % 60 < 20);
-            if (search && !discovering) discover();
+            if (search && !discovering && now >= retryAt) discover();
             else if (!search && discovering) stopDiscovery();
             connectNext(now);
         } catch (RuntimeException e) {
@@ -169,12 +163,12 @@ final class NearbyLinks {
         client.startAdvertising(Integer.toHexString(mesh.id), SERVICE, lifecycle,
                         new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
                 .addOnSuccessListener(v -> {
-                    advertiseError = null;
                     note("sichtbar");
                 })
                 .addOnFailureListener(e -> {
                     advertising = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING;
-                    if (!advertising) advertiseError = report("Sichtbarkeit", e);
+                    if (!advertising) retryAt = SystemClock.elapsedRealtime() + 10_000;
+                    if (!advertising) report("Sichtbarkeit", e);
                 });
     }
 
@@ -184,12 +178,12 @@ final class NearbyLinks {
         client.startDiscovery(SERVICE, discovery,
                         new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
                 .addOnSuccessListener(v -> {
-                    discoverError = null;
                     note("sucht");
                 })
                 .addOnFailureListener(e -> {
                     discovering = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING;
-                    if (!discovering) discoverError = report("Suche", e);
+                    if (!discovering) retryAt = SystemClock.elapsedRealtime() + 10_000;
+                    if (!discovering) report("Suche", e);
                 });
     }
 
@@ -229,12 +223,11 @@ final class NearbyLinks {
 
     private static int code(Exception e) { return e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0; }
 
-    private String report(String what, Exception e) {
+    private void report(String what, Exception e) {
         Log.w("wlanfunk", "Nearby " + what + ": " + e);
         String text = code(e) == 0 ? e.getClass().getSimpleName()
                 : code(e) + " " + ConnectionsStatusCodes.getStatusCodeString(code(e));
         note(what + " fehlgeschlagen: " + text);
-        return text;
     }
 
     private void note(String text) {

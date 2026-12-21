@@ -1,11 +1,14 @@
 package de.wlanfunk;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -18,15 +21,13 @@ import java.util.List;
 
 /** Rahmen mit den zwei Reitern; fragt auch die Berechtigungen ab. */
 public final class MainActivity extends Activity {
-    private static final int ASK_RADIO = 1, ASK_NEARBY = 2, ASK_NOTICE = 3;
+    private static final int ASK_RADIO = 1, ASK_MESH = 2, ASK_NOTICE = 3;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private RadioPage radioPage;
     private ServerPage serverPage;
     private Button radioTab, serverTab;
-    private Runnable afterwards;
-    private List<String> needed;
-    private boolean serverShown;
+    private boolean serverShown, meshAllowed = true;
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -96,6 +97,10 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         handler.post(refresh);
+        // In den Einstellungen nachtraeglich erlaubt
+        boolean allowed = has(Permissions.mesh());
+        if (allowed && !meshAllowed && RadioService.radio != null) RadioService.radio.openLinks();
+        meshAllowed = allowed;
     }
 
     @Override protected void onStop() {
@@ -110,7 +115,7 @@ public final class MainActivity extends Activity {
     void startRadio() {
         List<String> wanted = new ArrayList<>(Permissions.microphone());
         wanted.addAll(Permissions.notices());
-        if (RadioService.meshWanted(this)) wanted.addAll(Permissions.mesh());
+        wanted.addAll(Permissions.mesh());
         if (has(wanted)) RadioService.start(this);
         else requestPermissions(Permissions.missing(this, wanted), ASK_RADIO); // gestartet wird danach auch ohne Mesh
         updateSoon();
@@ -122,16 +127,8 @@ public final class MainActivity extends Activity {
         updateSoon();
     }
 
-    /** Fuehrt then aus, sobald die Berechtigungen vorliegen. */
-    void with(List<String> wanted, Runnable then) {
-        if (has(wanted)) {
-            then.run();
-            return;
-        }
-        needed = wanted;
-        afterwards = then;
-        requestPermissions(Permissions.missing(this, wanted), ASK_NEARBY);
-    }
+    /** Fuer Funk ohne WLAN; nach endgueltiger Ablehnung fragt Android nicht mehr, dann in die Einstellungen. */
+    void askForMesh() { requestPermissions(Permissions.missing(this, Permissions.mesh()), ASK_MESH); }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
@@ -139,13 +136,16 @@ public final class MainActivity extends Activity {
         if (code == ASK_RADIO) {
             if (has(Permissions.microphone())) RadioService.start(this);
             else toast("Ohne Mikrofon geht es nicht. Erlaube es unter Einstellungen > Apps > WLAN-Funk.");
-        } else if (code == ASK_NEARBY && afterwards != null) {
-            if (has(needed)) afterwards.run();
-            else toast(Build.VERSION.SDK_INT >= 31 ? "Bitte „Geräte in der Nähe“ für WLAN-Funk erlauben"
-                    + (Build.VERSION.SDK_INT < 33 ? ", dazu den genauen Standort." : ".")
-                    : "Android verlangt dafür den genauen Standort.");
-            afterwards = null;
+        } else if (code == ASK_MESH) {
+            if (RadioService.radio != null) RadioService.radio.openLinks();
+            for (String p : Permissions.missing(this, Permissions.mesh()))
+                if (!shouldShowRequestPermissionRationale(p)) {
+                    toast("Bitte „Standort“ (genau) und „Geräte in der Nähe“ erlauben");
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+                    break;
+                }
         }
+        meshAllowed = has(Permissions.mesh());
         updateSoon();
     }
 

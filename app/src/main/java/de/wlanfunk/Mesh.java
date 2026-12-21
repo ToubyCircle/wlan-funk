@@ -102,6 +102,22 @@ final class Mesh {
         return false;
     }
 
+    /** Hat dieses Geraet unter allen direkt ueber WLAN verbundenen die kleinste Kennung? */
+    boolean isFirstOfFastGroup() {
+        for (Node n : nodes.values()) if (hasFastLink(n.id) && n.id < id) return false;
+        return true;
+    }
+
+    /** Dasselbe fuer Bluetooth-Nachbarn; null, wenn es keine gibt. */
+    Boolean isFirstOfSlowGroup() {
+        Boolean first = null;
+        for (Node n : nodes.values()) {
+            Link l = link(n);
+            if (l != null && l.slow()) first = !Boolean.FALSE.equals(first) && id < n.id;
+        }
+        return first;
+    }
+
     private Link link(Node n) {
         long now = clock.getAsLong();
         if (n.fast != null && now - n.fastSeen < LINK_TIMEOUT) return n.fast;

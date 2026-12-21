@@ -5,12 +5,18 @@ Freihändiges Walkie-Talkie für Android. Kein Server im Internet, kein Konto.
 ## Funk (App zu App, als Mesh)
 
 1. App auf allen Handys öffnen und „Funk einschalten“ antippen.
-2. Handys auf demselben Kanal verbinden sich automatisch, im selben WLAN oder Hotspot und ohne WLAN per Bluetooth (Google Nearby).
-3. Das Mikrofon bleibt an und lässt sich stummschalten. Der Funk läuft auch bei ausgeschaltetem Display weiter.
+2. Berechtigungen erlauben. Bluetooth, WLAN und Standort einschalten.
+3. Handys auf demselben Kanal finden sich von selbst. Das Mikrofon bleibt an, auch bei ausgeschaltetem Display.
+
+Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
+
+- **WLAN oder Hotspot**
+- **Wi-Fi Direct** (ab Android 10): Jedes Handy sucht abwechselnd eine Gruppe und öffnet selbst eine, bis sich zwei treffen (`Direct.java`).
+- **Bluetooth** über Google Nearby (`NearbyLinks.java`)
 
 **Relais:** Jedes Handy leitet Sprache an Geräte weiter, die der Absender nicht selbst erreicht, auch wenn es auf einem anderen Kanal steht. Bis zu 5 Relais hintereinander.
 
-**Wi-Fi Direct (ab Android 10):** Mehr Reichweite ohne Router. Ein Handy öffnet die Verbindung, die anderen treten bei.
+Findet sich nichts, zeigt „Diagnose“ den Zustand aller Wege.
 
 Der Ton ist im lokalen Netz nicht zusätzlich verschlüsselt, und jedes Relais kann mithören.
 

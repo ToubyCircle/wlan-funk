@@ -28,7 +28,7 @@ jobs:
         with: { name: emulator, path: smoke, if-no-files-found: ignore }
       - name: Als Release bereitstellen
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v4.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 4.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."
+        run: gh release create "v5.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 5.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."
 
   # Zwei Emulatoren gegeneinander: zeigt, ob sich Geraete ueber WLAN und Bluetooth finden.
   zwei-handys:
@@ -45,5 +45,7 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Platz fuer zwei Emulatoren schaffen
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk; df -h /
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 34, target: google_apis, arch: x86_64, script: python3 .github/duo.py }

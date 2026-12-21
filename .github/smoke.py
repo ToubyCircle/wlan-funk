@@ -80,7 +80,7 @@ def tone(seconds):
 
 os.makedirs('smoke', exist_ok=True)
 print(adb('install', 'wlan-funk.apk'))
-for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
+for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
 adb('logcat', '-c')
 adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity')
 print(adb('root')); time.sleep(3); adb('wait-for-device')
@@ -110,14 +110,9 @@ try:
     adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
     n = rate(count(2, 4)); check(n > 40, f'Display aus: Ton laeuft weiter ({n:.0f} Pakete/s)')
     adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard'); time.sleep(2)
-    down = lambda: (adb('shell', 'input', 'swipe', '160', '500', '160', '150'), time.sleep(1))
-    down(); tap('Mesh ohne WLAN ausschalten'); check(wait('Mesh ohne WLAN einschalten'), 'Mesh aus')
-    tap('Mesh ohne WLAN einschalten'); check(wait('Mesh ohne WLAN ausschalten'), 'Mesh an')
-    down()
-    if any('Wi-Fi Direct (' in t for t, _ in screen()):
-        tap('Wi-Fi Direct ('); show('Dialog'); tap('Verbindung öffnen'); time.sleep(6); down(); show('Direkt (nur Hinweis, Emulator)')
-        if any('Direct beenden' in t for t, _ in screen()): tap('Wi-Fi Direct beenden')
-    adb('shell', 'input', 'swipe', '160', '300', '160', '360'); time.sleep(1)
+    for _ in range(2): adb('shell', 'input', 'swipe', '160', '500', '160', '150')
+    time.sleep(1); tap('Diagnose'); show('Diagnose'); tap('Schließen')
+    adb('shell', 'input', 'swipe', '160', '150', '160', '500'); time.sleep(1)
     tap('Funk ausschalten'); check(wait('Funk einschalten') and not count(2, 2), 'Ausschalten')
 
     tap('Browser-Server'); show('Server aus'); tap('Server starten')

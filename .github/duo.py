@@ -23,7 +23,7 @@ def tap(dev, part):
     print('nicht gefunden:', dev, part, [t for t, _ in screen(dev)]); return False
 
 subprocess.run(f'echo no | $(ls -d {SDK}/cmdline-tools/*/bin/avdmanager | head -1) create avd --force -n zwei --abi google_apis/x86_64 --package "system-images;android-34;google_apis;x86_64"', shell=True)
-subprocess.Popen([SDK + '/emulator/emulator', '-port', '5556', '-avd', 'zwei', '-no-window', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-noaudio', '-no-boot-anim'], stdout=open('emu2.log', 'w'), stderr=subprocess.STDOUT)
+subprocess.Popen([SDK + '/emulator/emulator', '-port', '5556', '-avd', 'zwei', '-no-window', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-noaudio', '-no-boot-anim', '-partition-size', '2048', '-memory', '2048'], stdout=open('emu2.log', 'w'), stderr=subprocess.STDOUT)
 for _ in range(150):
     if adb(B, 'shell', 'getprop', 'sys.boot_completed').strip() == '1': break
     time.sleep(2)
@@ -31,7 +31,7 @@ else: sys.exit('zweiter Emulator startet nicht:\n' + open('emu2.log').read()[-30
 time.sleep(20)
 for d, n in ((A, 'Anna'), (B, 'Ben')):
     print(d, adb(d, 'install', 'wlan-funk.apk', t=180).strip())
-    for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT'):
+    for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'):
         adb(d, 'shell', 'pm', 'grant', APP, 'android.permission.' + p)
     adb(d, 'shell', 'settings', 'put', 'global', 'device_name', n)
     adb(d, 'shell', 'cmd', 'location', 'set-location-enabled', 'true'); adb(d, 'shell', 'svc', 'bluetooth', 'enable')
@@ -39,7 +39,7 @@ for d, n in ((A, 'Anna'), (B, 'Ben')):
 for d in (A, B):
     adb(d, 'shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(6); tap(d, 'Funk einschalten')
 ok = False
-for i in range(12):
+for i in range(15):
     time.sleep(10)
     a, b = [' | '.join(t.replace('\n', ' ') for t, _ in screen(d)) for d in (A, B)]
     if 'Ben' in a and 'Anna' in b: ok = True; break
@@ -50,6 +50,6 @@ for d in (A, B):
     time.sleep(1); tap(d, 'Diagnose')
     for t, _ in screen(d): print('DUO', d, '\n  DIAG ' + t.replace('\n', '\n  DIAG '))
     log = adb(d, 'logcat', '-d')
-    for l in [l for l in log.splitlines() if ' wlanfunk' in l or 'FATAL' in l or ('NearbyConnections' in l and re.search(r' [WE] ', l))][-45:]: print('DUO', l[:260])
+    for l in [l for l in log.splitlines() if ' wlanfunk' in l or 'FATAL' in l or ('NearbyConnections' in l and re.search(r' [WE] ', l)) and 'NEARBY_WIFI' not in l][-40:]: print('DUO', l[:260])
 adb(B, 'emu', 'kill')
 sys.exit(0 if ok else 1)

@@ -13,7 +13,7 @@ import java.util.List;
 final class Permissions {
     private Permissions() {}
 
-    /** Mesh ohne WLAN (Nearby). */
+    /** Nearby und Wi-Fi Direct. Google verlangt den Standort fuer die Suche auch ab Android 13. */
     static List<String> mesh() {
         List<String> p = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 31) {
@@ -21,19 +21,9 @@ final class Permissions {
             p.add(Manifest.permission.BLUETOOTH_ADVERTISE);
             p.add(Manifest.permission.BLUETOOTH_CONNECT);
         }
-        p.addAll(direct());
-        return p;
-    }
-
-    /** Wi-Fi Direct. */
-    static List<String> direct() {
-        List<String> p = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= 33) {
-            p.add(Manifest.permission.NEARBY_WIFI_DEVICES);
-        } else {
-            p.add(Manifest.permission.ACCESS_FINE_LOCATION);
-            p.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-        }
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.NEARBY_WIFI_DEVICES);
+        p.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        p.add(Manifest.permission.ACCESS_FINE_LOCATION);
         return p;
     }
 

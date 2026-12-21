@@ -49,9 +49,10 @@ final class Radio {
     /** Stand eines anderen Geraets fuer die Anzeige. */
     static final class Contact {
         final String name;
-        final boolean talking;
+        final boolean talking, bluetooth;
         final int relays;
-        Contact(String name, boolean talking, int relays) {
+        Contact(String name, boolean talking, int relays, boolean bluetooth) {
+            this.bluetooth = bluetooth;
             this.name = name;
             this.talking = talking;
             this.relays = relays;
@@ -96,6 +97,7 @@ final class Radio {
 
     private volatile boolean running, muted, micFailed;
     private volatile NearbyLinks nearby;
+    private volatile Direct direct;
     private volatile Network wifi;
     private volatile String wifiName = "";
     private volatile List<Subnet> subnets = Collections.emptyList();
@@ -156,7 +158,7 @@ final class Radio {
     }
 
     void stop() {
-        setNearby(false);
+        closeLinks();
         running = false;
         connectivity.unregisterNetworkCallback(networkCallback);
         audio.unregisterAudioDeviceCallback(deviceCallback);
@@ -178,19 +180,22 @@ final class Radio {
 
     void setChannel(int c) { mesh.setChannel(c); }
 
-    /** Verbindungen ohne WLAN; nur im UI-Thread aufrufen. */
-    void setNearby(boolean on) {
-        if (on == (nearby != null)) return;
-        if (on) {
-            nearby = new NearbyLinks(context, mesh);
-        } else {
-            nearby.close();
-            nearby = null;
-        }
+    /** Startet alle Wege ohne WLAN; nur im UI-Thread aufrufen. Auch nach neu erteilten Berechtigungen. */
+    void openLinks() {
+        closeLinks();
+        nearby = new NearbyLinks(context, mesh);
+        if (Direct.supported(context)) direct = new Direct(context, mesh);
     }
 
-    /** null, wenn das Mesh ohne WLAN aus ist. */
-    String nearbyStatus() { return nearby == null ? null : nearby.status(); }
+    private void closeLinks() {
+        if (nearby != null) nearby.close();
+        if (direct != null) direct.close();
+        nearby = null;
+        direct = null;
+    }
+
+    /** Was der Nutzer noch einschalten muss, sonst null. */
+    String hint() { return nearby == null ? null : nearby.hint(); }
 
     void setMuted(boolean m) { muted = m; }
 
@@ -203,7 +208,7 @@ final class Radio {
     /** Alle Geraete auf dem eigenen Kanal. */
     List<Contact> contacts() {
         List<Contact> out = new ArrayList<>();
-        for (Mesh.Node n : mesh.onChannel()) out.add(new Contact(n.name, mesh.talking(n), mesh.relays(n)));
+        for (Mesh.Node n : mesh.onChannel()) out.add(new Contact(n.name, mesh.talking(n), mesh.relays(n), mesh.relays(n) == 0 && !mesh.hasFastLink(n.id)));
         out.sort((a, b) -> a.name.compareTo(b.name));
         return out;
     }
@@ -299,7 +304,8 @@ final class Radio {
                 .append(mesh.onOtherChannels()).append(" andere\n\n");
         NearbyLinks n = nearby;
         String[] missing = Permissions.missing(context, Permissions.mesh());
-        b.append("Mesh ohne WLAN: ").append(n == null ? "aus" : n.diagnosis());
+        b.append("Wi-Fi Direct: ").append(direct == null ? "nicht unterstützt" : direct.diagnosis()).append('\n');
+        b.append("Nearby: ").append(n == null ? "aus" : n.diagnosis());
         for (String m : missing) b.append("\nFehlt: ").append(m.substring(m.lastIndexOf('.') + 1));
         return b.toString();
     }
