@@ -23,6 +23,13 @@ public final class RadioService extends Service {
         if (radio != null) radio.setChannel(channel);
     }
 
+    static boolean meshWanted(Context c) { return c.getSharedPreferences("funk", MODE_PRIVATE).getBoolean("mesh", true); }
+
+    static void setMesh(Context c, boolean on) {
+        c.getSharedPreferences("funk", MODE_PRIVATE).edit().putBoolean("mesh", on).apply();
+        if (radio != null) radio.setNearby(on);
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         int type = Build.VERSION.SDK_INT < 29 ? 0 : ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
@@ -30,6 +37,7 @@ public final class RadioService extends Service {
         Notices.foreground(this, 2, "Funk ist an", "Antippen zum Stummschalten oder Ausschalten", type);
         Radio r = new Radio(this, channel(this));
         r.start();
+        if (meshWanted(this) && Permissions.missing(this, Permissions.mesh()).length == 0) r.setNearby(true);
         radio = r;
     }
 

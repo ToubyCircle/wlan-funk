@@ -44,14 +44,17 @@ def tap(part):
 # ---- simuliertes Geraet ----
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(('172.17.0.1', 47474))  # Docker-Adresse des Runners; Android verwirft Absender 127.0.0.1
-alive, channel = True, 1
+alive, channel, far = True, 1, False
 
-def packet(kind, seq, payload):
-    return struct.pack('>IBBII', 0x57464B31, kind, channel, 4711, seq, ) + payload
+def packet(kind, seq, payload, flags=0, origin=4711, ttl=6):
+    return struct.pack('>IBBBBIII', 0x57464B32, kind, flags, ttl, channel, origin, 4711, seq) + payload
 
 def beacon():
+    seq = 0
     while alive:
-        sock.sendto(packet(1, 0, 'Testgerät'.encode()), ('127.0.0.1', 47475))
+        sock.sendto(packet(1, seq, b'\0' + 'Testgerät'.encode()), ('127.0.0.1', 47475))
+        if far: sock.sendto(packet(1, seq, b'\0' + b'Ferngeraet', origin=4712, ttl=5), ('127.0.0.1', 47475))
+        seq += 1
         time.sleep(1)
 
 def count(kind, seconds):
@@ -61,18 +64,23 @@ def count(kind, seconds):
     found = []
     for block in re.split(r'\n(?=\d\d:)', x):
         d = bytes.fromhex(''.join(re.findall(r'(?m)^\s+0x[0-9a-f]+:\s+(.*)$', block)).replace(' ', ''))[28:]
-        if d[:4] == b'WFK1' and d[4] == kind: found.append((d[5], struct.unpack('>I', d[10:14])[0], d[14:]))
+        if d[:4] != b'WFK2' or d[4] != kind: continue
+        h, m, sec = re.match(r'(\d+):(\d+):([\d.]+)', block.strip()).groups()
+        found.append((int(h) * 3600 + int(m) * 60 + float(sec), struct.unpack('>I', d[16:20])[0], d[20:]))
     return found
+
+def rate(packets):
+    """Pakete pro Sekunde nach Zeitstempel, unabhaengig von der Startzeit des Mitlesers."""
+    return (len(packets) - 1) / (packets[-1][0] - packets[0][0]) if len(packets) > 10 else 0
 
 def tone(seconds):
     for i in range(int(seconds * 50)):
-        s = [int(9000 * math.sin(2 * math.pi * 440 * (i * 320 + n) / 16000)) for n in range(320)]
-        sock.sendto(packet(2, i, struct.pack('>320h', *s)), ('127.0.0.1', 47475))
+        sock.sendto(packet(2, i, b'\0\0\x30' + bytes([0x33, 0xBB] * 80), flags=1), ('127.0.0.1', 47475))
         time.sleep(0.02)
 
 os.makedirs('smoke', exist_ok=True)
 print(adb('install', 'wlan-funk.apk'))
-for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
+for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
 adb('logcat', '-c')
 adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity')
 print(adb('root')); time.sleep(3); adb('wait-for-device')
@@ -87,24 +95,29 @@ try:
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
     b = count(1, 3)
-    check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2].decode() if b else '-'))
+    check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2][1 + 4 * b[0][2][0]:].decode() if b else '-'))
     a = count(2, 4)
-    check(160 <= len(a) <= 260, f'Dauerhafte Tonuebertragung ({len(a) / 4:.0f} Pakete/s, soll 50)')
-    check(all(len(p[2]) == 640 for p in a) and len({p[1] for p in a}) == len(a) > 0, 'Tonpakete vollstaendig, ohne Doppelte')
+    check(40 <= rate(a) <= 60, f'Dauerhafte Tonuebertragung ({rate(a):.0f} Pakete/s, soll 50)')
+    check(all(len(p[2]) == 163 for p in a) and len({p[1] for p in a}) == len(a) == max(p[1] for p in a) - min(p[1] for p in a) + 1, 'Tonpakete vollstaendig, ohne Luecken')
     t = threading.Thread(target=tone, args=(12,)); t.start()
     check(wait('Testgerät spricht'), 'Empfangener Ton wird erkannt'); t.join()
     print(''.join(l + '\n' for l in adb('shell', 'dumpsys', 'media.audio_flinger').splitlines() if 'nderrun' in l)[:400])
     tap('Mikrofon ist an'); check(wait('stumm') and not count(2, 2), 'Stumm sendet nichts')
-    tap('Du bist stumm'); check(len(count(2, 2)) > 70, 'Wieder an')
+    tap('Du bist stumm'); check(rate(count(2, 3)) > 40, 'Wieder an')
     tap('Kanal hoch'); check(wait('Suche andere') and not count(2, 2), 'Anderer Kanal ist getrennt')
     tap('Kanal runter'); check(wait('Testgerät'), 'Zurueck auf Kanal 1')
+    far = True; check(wait('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar'); show('Mesh'); far = False
     adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
-    n = len(count(2, 4)); check(n > 160, f'Display aus: Ton laeuft weiter ({n / 4:.0f} Pakete/s)')
+    n = rate(count(2, 4)); check(n > 40, f'Display aus: Ton laeuft weiter ({n:.0f} Pakete/s)')
     adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard'); time.sleep(2)
-    if any('Ohne WLAN' in t for t, _ in screen()):
-        tap('Ohne WLAN verbinden'); show('Dialog'); tap('Verbindung öffnen'); time.sleep(6); show('Direkt (nur Hinweis, Emulator)')
-        if any('Direktverbindung beenden' in t for t, _ in screen()): tap('Direktverbindung beenden')
-    else: print('Emulator ohne Wi-Fi Direct')
+    down = lambda: (adb('shell', 'input', 'swipe', '160', '500', '160', '150'), time.sleep(1))
+    down(); tap('Mesh ohne WLAN ausschalten'); check(wait('Mesh ohne WLAN einschalten'), 'Mesh aus')
+    tap('Mesh ohne WLAN einschalten'); check(wait('Mesh ohne WLAN ausschalten'), 'Mesh an')
+    down()
+    if any('Wi-Fi Direct (' in t for t, _ in screen()):
+        tap('Wi-Fi Direct ('); show('Dialog'); tap('Verbindung öffnen'); time.sleep(6); down(); show('Direkt (nur Hinweis, Emulator)')
+        if any('Direct beenden' in t for t, _ in screen()): tap('Wi-Fi Direct beenden')
+    adb('shell', 'input', 'swipe', '160', '300', '160', '360'); time.sleep(1)
     tap('Funk ausschalten'); check(wait('Funk einschalten') and not count(2, 2), 'Ausschalten')
 
     tap('Browser-Server'); show('Server aus'); tap('Server starten')

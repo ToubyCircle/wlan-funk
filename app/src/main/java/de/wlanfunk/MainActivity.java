@@ -1,8 +1,6 @@
 package de.wlanfunk;
 
-import android.Manifest;
 import android.app.Activity;
-import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,15 +13,19 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Rahmen mit den zwei Reitern; fragt auch die Berechtigungen ab. */
 public final class MainActivity extends Activity {
-    private static final int ASK_RADIO = 1, ASK_DIRECT = 2, ASK_NOTICE = 3;
+    private static final int ASK_RADIO = 1, ASK_NEARBY = 2, ASK_NOTICE = 3;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private RadioPage radioPage;
     private ServerPage serverPage;
     private Button radioTab, serverTab;
-    private Runnable afterDirect;
+    private Runnable afterwards;
+    private List<String> needed;
     private boolean serverShown;
 
     private final Runnable refresh = new Runnable() {
@@ -103,51 +105,48 @@ public final class MainActivity extends Activity {
 
     // ---- Berechtigungen ----
 
-    private boolean has(String permission) {
-        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-    }
+    private boolean has(List<String> wanted) { return Permissions.missing(this, wanted).length == 0; }
 
     void startRadio() {
-        if (has(Manifest.permission.RECORD_AUDIO)) RadioService.start(this);
-        else if (Build.VERSION.SDK_INT >= 33)
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, ASK_RADIO);
-        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_RADIO);
+        List<String> wanted = new ArrayList<>(Permissions.microphone());
+        wanted.addAll(Permissions.notices());
+        if (RadioService.meshWanted(this)) wanted.addAll(Permissions.mesh());
+        if (has(Permissions.microphone())) RadioService.start(this);
+        else requestPermissions(Permissions.missing(this, wanted), ASK_RADIO);
         updateSoon();
     }
 
     void startServer() {
         ServerService.start(this);
-        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS))
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTICE);
+        if (!has(Permissions.notices())) requestPermissions(Permissions.missing(this, Permissions.notices()), ASK_NOTICE);
         updateSoon();
     }
 
-    private static String directPermission() {
-        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
-    }
-
-    void withDirectPermission(Runnable then) {
-        if (has(directPermission())) {
+    /** Fuehrt then aus, sobald die Berechtigungen vorliegen. */
+    void with(List<String> wanted, Runnable then) {
+        if (has(wanted)) {
             then.run();
             return;
         }
-        afterDirect = then;
-        requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{directPermission()}
-                : new String[]{directPermission(), Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_DIRECT);
+        needed = wanted;
+        afterwards = then;
+        requestPermissions(Permissions.missing(this, wanted), ASK_NEARBY);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (results.length == 0) return; // Abfrage abgebrochen
         if (code == ASK_RADIO) {
-            if (has(Manifest.permission.RECORD_AUDIO)) startRadio();
+            if (has(Permissions.microphone())) RadioService.start(this);
             else toast("Ohne Mikrofon geht es nicht. Erlaube es unter Einstellungen > Apps > WLAN-Funk.");
-        } else if (code == ASK_DIRECT) {
-            if (has(directPermission()) && afterDirect != null) afterDirect.run();
-            else toast(Build.VERSION.SDK_INT >= 33 ? "Bitte „Geräte in der Nähe“ für WLAN-Funk erlauben."
-                    : "Android verlangt für Wi-Fi Direct den genauen Standort.");
-            afterDirect = null;
+        } else if (code == ASK_NEARBY && afterwards != null) {
+            if (has(needed)) afterwards.run();
+            else toast(Build.VERSION.SDK_INT >= 31 ? "Bitte „Geräte in der Nähe“ für WLAN-Funk erlauben"
+                    + (Build.VERSION.SDK_INT < 33 ? ", dazu den genauen Standort." : ".")
+                    : "Android verlangt dafür den genauen Standort.");
+            afterwards = null;
         }
+        updateSoon();
     }
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }

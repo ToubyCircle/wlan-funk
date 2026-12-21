@@ -18,8 +18,8 @@ final class RadioPage {
     private static final int CHANNELS = 16;
     private final MainActivity activity;
     final LinearLayout view;
-    private final TextView channelView, status, contacts, directStatus;
-    private final Button main, off, direct;
+    private final TextView channelView, status, contacts, meshStatus, directStatus;
+    private final Button main, off, mesh, direct;
 
     RadioPage(MainActivity a) {
         activity = a;
@@ -56,10 +56,17 @@ final class RadioPage {
             RadioService.stop(activity);
             activity.updateSoon();
         });
+        mesh = Ui.wide(view, "", 56, 12);
+        mesh.setOnClickListener(v -> {
+            if (RadioService.radio != null && RadioService.radio.nearbyStatus() != null) RadioService.setMesh(activity, false);
+            else activity.with(Permissions.mesh(), () -> RadioService.setMesh(activity, true));
+            update();
+        });
+        meshStatus = Ui.text(view, 15, Ui.MUTED, 10);
         direct = Ui.wide(view, "", 56, 12);
         direct.setOnClickListener(v -> {
             if (RadioService.direct != null) RadioService.closeDirect();
-            else activity.withDirectPermission(this::askRole);
+            else activity.with(Permissions.direct(), this::askRole);
             update();
         });
         directStatus = Ui.text(view, 15, Ui.MUTED, 10);
@@ -77,7 +84,7 @@ final class RadioPage {
     }
 
     private void askRole() {
-        new AlertDialog.Builder(activity).setTitle("Ohne WLAN verbinden")
+        new AlertDialog.Builder(activity).setTitle("Mehr Reichweite mit Wi-Fi Direct")
                 .setItems(new String[]{"Verbindung öffnen (nur auf einem Handy)", "Beitreten (auf allen anderen)"},
                         (d, which) -> {
                             if (RadioService.radio != null) RadioService.openDirect(activity, which == 0);
@@ -93,14 +100,18 @@ final class RadioPage {
         Ui.set(channelView, String.valueOf(RadioService.channel(activity)));
         off.setVisibility(on ? View.VISIBLE : View.GONE);
         direct.setVisibility(on && Direct.supported(activity) ? View.VISIBLE : View.GONE);
-        Ui.set(direct, d == null ? "Ohne WLAN verbinden" : "Direktverbindung beenden");
+        String near = on ? r.nearbyStatus() : null;
+        mesh.setVisibility(on ? View.VISIBLE : View.GONE);
+        Ui.set(mesh, near == null ? "Mesh ohne WLAN einschalten" : "Mesh ohne WLAN ausschalten");
+        Ui.set(meshStatus, near == null ? "" : near);
+        Ui.set(direct, d == null ? "Wi-Fi Direct (mehr Reichweite)" : "Wi-Fi Direct beenden");
         Ui.set(directStatus, d == null ? "" : d.status());
 
         if (!on) {
             Ui.paint(main, Ui.AMBER, Ui.DARK);
             Ui.set(main, "Funk einschalten");
             Ui.set(contacts, "");
-            Ui.set(status, "Verbindet sich automatisch mit allen Handys, die diese App im selben WLAN oder Hotspot geöffnet haben.");
+            Ui.set(status, "Verbindet sich automatisch mit anderen Handys, die diese App geöffnet haben. Jedes Handy leitet Durchsagen an weiter entfernte weiter.");
             return;
         }
         Ui.paint(main, r.isMuted() ? Ui.RED : Ui.GREEN, r.isMuted() ? Ui.TEXT : Ui.DARK);
@@ -111,14 +122,16 @@ final class RadioPage {
         for (Radio.Contact c : list) {
             if (b.length() > 0) b.append('\n');
             int start = b.length();
-            b.append(c.name).append(c.talking ? " spricht" : "");
+            b.append(c.name).append(c.talking ? " spricht" : "")
+                    .append(c.relays == 0 ? "" : c.relays == 1 ? " (über 1 Relais)" : " (über " + c.relays + " Relais)");
             b.setSpan(new ForegroundColorSpan(c.talking ? 0xFF7FD6A8 : Ui.TEXT), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         Ui.set(contacts, b);
+        int others = r.mesh.onOtherChannels();
+        String relays = others == 0 ? "" : "\n" + others + (others == 1 ? " Gerät" : " Geräte") + " auf anderen Kanälen, leiten nur weiter";
         Ui.set(status, r.micFailed() ? "Mikrofon nicht verfügbar. Nutzt es gerade eine andere App?"
-                : !list.isEmpty() ? (list.size() == 1 ? "Verbunden" : list.size() + " Geräte verbunden")
-                : r.hasNetwork() ? "Suche andere Handys auf diesem Kanal …"
-                : "Kein WLAN. Verbinde dich mit einem WLAN oder Hotspot"
-                + (Direct.supported(activity) ? ", oder nutze „Ohne WLAN verbinden“." : "."));
+                : !list.isEmpty() ? (list.size() == 1 ? "Verbunden" : list.size() + " Geräte verbunden") + relays
+                : r.hasNetwork() || near != null ? "Suche andere Handys auf diesem Kanal …" + relays
+                : "Kein WLAN. Verbinde dich mit einem WLAN oder Hotspot, oder schalte das Mesh ohne WLAN ein.");
     }
 }

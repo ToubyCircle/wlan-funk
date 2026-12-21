@@ -2,12 +2,19 @@ package de.wlanfunk;
 
 import java.util.TreeMap;
 
-/** Gleicht schwankende WLAN-Laufzeiten aus und sortiert Pakete. */
+/** Gleicht schwankende Laufzeiten aus und sortiert Pakete. */
 final class JitterBuffer {
-    private static final int START = 3, MAX = 12, STARVED = 5;
+    private int start = 3, max = 12, starved = 5;
     private final TreeMap<Integer, short[]> frames = new TreeMap<>();
     private boolean buffering = true;
     private int next, misses;
+
+    /** Bluetooth liefert in Schueben und braucht mehr Vorrat als WLAN. */
+    synchronized void setSlow(boolean slow) {
+        start = slow ? 10 : 3;
+        max = slow ? 40 : 12;
+        starved = slow ? 20 : 5;
+    }
 
     synchronized void clear() {
         frames.clear();
@@ -23,8 +30,8 @@ final class JitterBuffer {
             return; // zu spaet
         }
         frames.put(seq, frame);
-        if (frames.size() > MAX) {
-            while (frames.size() > START) frames.pollFirstEntry();
+        if (frames.size() > max) {
+            while (frames.size() > start) frames.pollFirstEntry();
             next = frames.firstKey();
         }
     }
@@ -32,13 +39,13 @@ final class JitterBuffer {
     /** Naechster Abschnitt oder null fuer Stille. */
     synchronized short[] poll() {
         if (buffering) {
-            if (frames.size() < START) return null;
+            if (frames.size() < start) return null;
             buffering = false;
             misses = 0;
             next = frames.firstKey();
         }
         if (frames.isEmpty()) {
-            if (++misses >= STARVED) buffering = true;
+            if (++misses >= starved) buffering = true;
             return null;
         }
         misses = 0;

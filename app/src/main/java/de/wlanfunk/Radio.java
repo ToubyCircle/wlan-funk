@@ -34,7 +34,6 @@ import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -44,22 +43,25 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Funk von App zu App: findet Geraete im lokalen Netz und uebertraegt Sprache in beide Richtungen per UDP. */
 final class Radio {
-    private static final int PORT = 47474, RATE = 16000, MAX_PEERS = 16;
-    private static final long PEER_TIMEOUT = 5000, TALK_HOLD = 600;
+    private static final int PORT = 47474, RATE = 16000;
 
     /** Stand eines anderen Geraets fuer die Anzeige. */
     static final class Contact {
         final String name;
         final boolean talking;
-        Contact(String name, boolean talking) { this.name = name; this.talking = talking; }
+        final int relays;
+        Contact(String name, boolean talking, int relays) {
+            this.name = name;
+            this.talking = talking;
+            this.relays = relays;
+        }
     }
 
-    private static final class Peer {
-        final JitterBuffer jitter = new JitterBuffer();
-        volatile InetAddress address;
-        volatile String name = "Gerät";
-        volatile int channel;
-        volatile long seen, talked = -TALK_HOLD;
+    private final class UdpLink implements Mesh.Link {
+        private final InetAddress to;
+        UdpLink(InetAddress to) { this.to = to; }
+        @Override public void send(byte[] data) { Radio.this.send(data, to); }
+        @Override public boolean slow() { return false; }
     }
 
     /** Eine lokale Schnittstelle: WLAN, Hotspot oder Wi-Fi Direct. */
@@ -77,9 +79,9 @@ final class Radio {
         static int number(InetAddress a) { return ByteBuffer.wrap(a.getAddress()).getInt(); }
     }
 
-    private final int id = new Random().nextInt();
-    private final byte[] name;
-    private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
+    final Mesh mesh;
+    private final Context context;
+    private final Map<InetAddress, UdpLink> udpLinks = new ConcurrentHashMap<>();
     private final ConnectivityManager connectivity;
     private final AudioManager audio;
     private final WifiManager.MulticastLock multicastLock;
@@ -88,7 +90,7 @@ final class Radio {
     private final List<Thread> threads = new ArrayList<>();
 
     private volatile boolean running, muted, micFailed;
-    private volatile int channel;
+    private volatile NearbyLinks nearby;
     private volatile Network wifi;
     private volatile String wifiName = "";
     private volatile List<Subnet> subnets = Collections.emptyList();
@@ -116,9 +118,10 @@ final class Radio {
     };
 
     Radio(Context c, int channel) {
-        this.channel = channel;
+        context = c;
         String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
-        name = (n == null || n.trim().isEmpty() ? Build.MODEL : n.trim()).getBytes(StandardCharsets.UTF_8);
+        mesh = new Mesh(new Random().nextInt(), n == null || n.trim().isEmpty() ? Build.MODEL : n.trim(), channel,
+                SystemClock::elapsedRealtime);
         connectivity = c.getSystemService(ConnectivityManager.class);
         audio = c.getSystemService(AudioManager.class);
         WifiManager wm = c.getApplicationContext().getSystemService(WifiManager.class);
@@ -146,6 +149,7 @@ final class Radio {
     }
 
     void stop() {
+        setNearby(false);
         running = false;
         connectivity.unregisterNetworkCallback(networkCallback);
         audio.unregisterAudioDeviceCallback(deviceCallback);
@@ -165,10 +169,21 @@ final class Radio {
         t.start();
     }
 
-    void setChannel(int c) {
-        channel = c;
-        for (Peer p : peers.values()) p.jitter.clear();
+    void setChannel(int c) { mesh.setChannel(c); }
+
+    /** Verbindungen ohne WLAN; nur im UI-Thread aufrufen. */
+    void setNearby(boolean on) {
+        if (on == (nearby != null)) return;
+        if (on) {
+            nearby = new NearbyLinks(context, mesh);
+        } else {
+            nearby.close();
+            nearby = null;
+        }
     }
+
+    /** null, wenn das Mesh ohne WLAN aus ist. */
+    String nearbyStatus() { return nearby == null ? null : nearby.status(); }
 
     void setMuted(boolean m) { muted = m; }
 
@@ -181,14 +196,10 @@ final class Radio {
     /** Alle Geraete auf dem eigenen Kanal. */
     List<Contact> contacts() {
         List<Contact> out = new ArrayList<>();
-        for (Peer p : peers.values()) if (active(p)) out.add(new Contact(p.name, now() - p.talked < TALK_HOLD));
+        for (Mesh.Node n : mesh.onChannel()) out.add(new Contact(n.name, mesh.talking(n), mesh.relays(n)));
         out.sort((a, b) -> a.name.compareTo(b.name));
         return out;
     }
-
-    private boolean active(Peer p) { return p.channel == channel && now() - p.seen < PEER_TIMEOUT; }
-
-    private static long now() { return SystemClock.elapsedRealtime(); }
 
     // ---- Netzwerk ----
 
@@ -216,8 +227,7 @@ final class Radio {
                 while (running) {
                     DatagramPacket d = new DatagramPacket(buf, buf.length);
                     s.receive(d);
-                    Packet p = Packet.decode(buf, d.getLength());
-                    if (p != null && p.sender != id) handle(p, d.getAddress());
+                    mesh.receive(buf, 0, d.getLength(), udpLink(d.getAddress()));
                 }
             } catch (IOException e) {
                 pause(300); // Netzwechsel oder Port belegt: neu versuchen
@@ -225,49 +235,28 @@ final class Radio {
         }
     }
 
-    private void handle(Packet p, InetAddress from) {
-        if (p.type == Packet.BYE) {
-            peers.remove(p.sender);
-            return;
-        }
-        Peer peer = peers.get(p.sender);
-        if (peer == null) {
-            if (peers.size() >= MAX_PEERS) return;
-            peers.put(p.sender, peer = new Peer());
-        }
-        peer.address = from;
-        peer.channel = p.channel;
-        peer.seen = now();
-        if (p.type == Packet.BEACON) peer.name = p.text();
-        if (p.type == Packet.AUDIO && p.channel == channel) {
-            short[] s = p.samples();
-            peer.jitter.offer(p.seq, s);
-            if (loud(s)) peer.talked = now();
-        }
+    private UdpLink udpLink(InetAddress a) {
+        if (udpLinks.size() > 200) udpLinks.clear();
+        return udpLinks.computeIfAbsent(a, UdpLink::new);
     }
 
-    private static boolean loud(short[] samples) {
-        long sum = 0;
-        for (short s : samples) sum += (long) s * s;
-        return sum / samples.length > 500L * 500;
+    private List<Mesh.Link> announceLinks() {
+        List<Mesh.Link> out = new ArrayList<>();
+        for (Subnet s : subnets) out.add(udpLink(s.broadcast));
+        NearbyLinks n = nearby;
+        if (n != null) out.addAll(n.links());
+        return out;
     }
 
     private void beaconLoop() {
         while (running) {
             scanInterfaces();
-            announce(Packet.BEACON, name);
-            peers.values().removeIf(p -> now() - p.seen > PEER_TIMEOUT);
+            mesh.tick(announceLinks());
             pause(1000);
         }
-        announce(Packet.BYE, new byte[0]);
+        mesh.bye(announceLinks());
         closeSocket(wifiSocket);
         closeSocket(localSocket);
-    }
-
-    private void announce(int type, byte[] payload) {
-        byte[] b = Packet.encode(type, channel, id, 0, payload);
-        for (Subnet s : subnets) send(b, s.broadcast);
-        for (Peer p : peers.values()) send(b, p.address); // falls das Netz Rundrufe verschluckt
     }
 
     private void scanInterfaces() {
@@ -340,14 +329,13 @@ final class Radio {
 
     private void micLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-        int seq = 0;
         while (running) {
             if (muted) {
                 pause(50);
                 continue;
             }
             try {
-                seq = record(seq);
+                record();
             } catch (RuntimeException e) {
                 Log.w("wlanfunk", "Mikrofon", e);
                 micFailed = true;
@@ -357,10 +345,10 @@ final class Radio {
     }
 
     @SuppressLint("MissingPermission") // wird vor dem Start des Dienstes geprueft
-    private int record(int seq) {
+    private void record() {
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Packet.FRAME * 8));
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Adpcm.FRAME * 8));
         AcousticEchoCanceler echo = null;
         NoiseSuppressor noise = null;
         try {
@@ -370,7 +358,9 @@ final class Radio {
             if (NoiseSuppressor.isAvailable()) noise = NoiseSuppressor.create(rec.getAudioSessionId());
             if (noise != null) noise.setEnabled(true);
             rec.startRecording();
-            short[] frame = new short[Packet.FRAME];
+            short[] frame = new short[Adpcm.FRAME];
+            Adpcm coder = new Adpcm();
+            VoiceGate gate = new VoiceGate();
             while (running && !muted) {
                 for (int got = 0; got < frame.length; ) {
                     int n = rec.read(frame, got, frame.length - got);
@@ -378,10 +368,8 @@ final class Radio {
                     got += n;
                 }
                 micFailed = false;
-                byte[] b = Packet.encode(Packet.AUDIO, channel, id, seq++, Packet.fromSamples(frame));
-                for (Peer p : peers.values()) if (active(p)) send(b, p.address);
+                mesh.sound(coder.encode(frame), gate.open(frame));
             }
-            return seq;
         } finally {
             if (echo != null) echo.release();
             if (noise != null) noise.release();
@@ -399,16 +387,16 @@ final class Radio {
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(Math.max(min, Packet.FRAME * 4))
+                .setBufferSizeInBytes(Math.max(min, Adpcm.FRAME * 4))
                 .setTransferMode(AudioTrack.MODE_STREAM).build();
-        int[] mix = new int[Packet.FRAME];
-        short[] out = new short[Packet.FRAME];
+        int[] mix = new int[Adpcm.FRAME];
+        short[] out = new short[Adpcm.FRAME];
         try {
             track.play();
             while (running) {
                 java.util.Arrays.fill(mix, 0);
-                for (Peer p : peers.values()) {
-                    short[] f = active(p) ? p.jitter.poll() : null;
+                for (Mesh.Node n : mesh.onChannel()) {
+                    short[] f = n.jitter.poll();
                     if (f != null) for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
                 for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));

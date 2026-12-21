@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode build
-        versionName "3.${build}"
+        versionName "4.${build}"
     }
     signingConfigs {
         // Fester Test-Schluessel, damit sich neue Versionen ueber alte installieren lassen.
@@ -28,5 +28,6 @@ android {
 }
 
 dependencies {
+    implementation 'com.google.android.gms:play-services-nearby:19.3.0' // Verbindungen ohne WLAN
     implementation 'com.google.zxing:core:3.5.3' // QR-Code
 }

@@ -28,4 +28,4 @@ jobs:
         with: { name: emulator, path: smoke, if-no-files-found: ignore }
       - name: Als Release bereitstellen
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v3.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 3.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."
+        run: gh release create "v4.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 4.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."
