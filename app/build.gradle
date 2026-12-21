@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'de.wlanfunk'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'de.wlanfunk'
+        minSdk 26
+        targetSdk 34
+        versionCode build
+        versionName "1.${build}"
+    }
+    signingConfigs {
+        // Fester Test-Schluessel, damit sich neue Versionen ueber alte installieren lassen.
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
