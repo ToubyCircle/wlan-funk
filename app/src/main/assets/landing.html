@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WLAN-Funk</title><style>
+body{margin:0;background:#14181c;color:#f1f3f5;font:18px/1.5 system-ui,sans-serif}
+main{max-width:26rem;margin:auto;padding:2rem 1.5rem}
+h1{font-size:1.7rem;margin:0 0 1rem}li{margin:.6rem 0}p{color:#c3cad1}
+a{display:block;background:#f2a33a;color:#14181c;font-weight:700;text-align:center;text-decoration:none;padding:1rem;border-radius:12px;margin-top:1.5rem}
+</style></head><body><main>
+<h1>WLAN-Funk</h1>
+<p>Der Browser gibt das Mikrofon nur über eine verschlüsselte Verbindung frei. Weil der Server ein Handy in deinem WLAN ist, kennt der Browser sein Zertifikat nicht und zeigt gleich eine Warnung.</p>
+<ol><li>Tippe unten auf „Weiter“.</li>
+<li>Android: „Erweitert“, dann „Weiter zu …“.<br>iPhone: „Details einblenden“, dann „Website öffnen“.</li>
+<li>Erlaube das Mikrofon.</li></ol>
+<p>Mach das nur, wenn du weißt, wessen Handy der Server ist.</p>
+<a id="go" href="#">Weiter</a>
+<script>document.getElementById('go').href = 'https://' + location.hostname + ':8443/'</script>
+</main></body></html>

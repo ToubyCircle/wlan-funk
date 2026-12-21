@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode build
-        versionName "1.${build}"
+        versionName "2.${build}"
     }
     signingConfigs {
         // Fester Test-Schluessel, damit sich neue Versionen ueber alte installieren lassen.
@@ -25,4 +25,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3' // QR-Code
 }
