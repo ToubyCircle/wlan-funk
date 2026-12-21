@@ -88,8 +88,8 @@ def message(number, channel, name, text, flags=4):
 
 def notices():
     """Benachrichtigung mit Antwort, so wie sie auch Android Auto nutzt."""
-    # Nummern der sichtbaren Chat-Benachrichtigungen: 10 + Kanal
-    posted = lambda: [int(i) for i in re.findall(r'\|de\.wlanfunk\|(\d+)\|', phone.shell('cmd', 'notification', 'list')) if int(i) > 10]
+    # Nummern der sichtbaren Chat-Benachrichtigungen: 10 + Kanal; Androids eigener Sammeleintrag zaehlt nicht
+    posted = lambda: [int(i) for i in re.findall(r'\|de\.wlanfunk\|(\d+)\|', phone.shell('cmd', 'notification', 'list')) if 11 <= int(i) <= 18]
     check(not posted(), 'Bei offener App keine Einblendung')
     phone.shell('input', 'keyevent', 'KEYCODE_HOME'); time.sleep(2)
     message(3, 5, 'Testgerät', 'Wo seid ihr?'); time.sleep(4)
