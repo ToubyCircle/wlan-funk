@@ -2,9 +2,8 @@ package de.wlanfunk;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** Gemeinsame Bausteine der Oberflaeche. */
@@ -16,21 +15,10 @@ final class Ui {
 
     static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
-    static LinearLayout page(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setGravity(Gravity.CENTER_HORIZONTAL);
-        l.setPadding(dp(c, 24), dp(c, 24), dp(c, 24), dp(c, 32));
-        return l;
-    }
-
-    static TextView text(LinearLayout parent, int size, int color, int top) {
-        TextView t = new TextView(parent.getContext());
+    static TextView text(Context c, int size, int color) {
+        TextView t = new TextView(c);
         t.setTextSize(size);
         t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(parent.getContext(), top), 0, 0);
-        parent.addView(t, new LinearLayout.LayoutParams(-1, -2));
         return t;
     }
 
@@ -39,32 +27,31 @@ final class Ui {
         b.setAllCaps(false);
         b.setText(label);
         b.setTextSize(size);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(dp(c, 8), 0, dp(c, 8), 0);
         b.setStateListAnimator(null);
+        paint(b, PANEL, PANEL);
+        b.setTextColor(TEXT);
         return b;
     }
 
-    static Button wide(LinearLayout parent, String label, int height, int top) {
-        Button b = button(parent.getContext(), label, 18);
-        paint(b, PANEL, TEXT);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        b.setMinHeight(dp(parent.getContext(), height));
-        lp.topMargin = dp(parent.getContext(), top);
-        parent.addView(b, lp);
-        return b;
-    }
-
-    static void paint(Button b, int background, int color) {
-        if (Integer.valueOf(background).equals(b.getTag())) return;
-        b.setTag(background);
+    /** Abgerundete Flaeche mit Rand; tut nichts, wenn sie schon so aussieht. */
+    static void paint(View v, int background, int border) {
+        String look = background + "/" + border;
+        if (look.equals(v.getTag())) return;
+        v.setTag(look);
         GradientDrawable d = new GradientDrawable();
         d.setColor(background);
-        d.setCornerRadius(dp(b.getContext(), 12));
-        b.setBackground(d);
-        b.setTextColor(color);
+        d.setStroke(dp(v.getContext(), 3), border);
+        d.setCornerRadius(dp(v.getContext(), 12));
+        v.setBackground(d);
     }
 
     /** Setzt Text nur bei Aenderung, damit Vorleseprogramme nicht staendig unterbrochen werden. */
     static void set(TextView v, CharSequence text) {
         if (!text.toString().contentEquals(v.getText())) v.setText(text);
     }
+
+    static void show(View v, boolean visible) { v.setVisibility(visible ? View.VISIBLE : View.GONE); }
 }

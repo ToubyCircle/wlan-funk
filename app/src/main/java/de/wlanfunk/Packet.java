@@ -4,10 +4,10 @@ import java.nio.ByteBuffer;
 
 /** Ein Funkpaket. origin hat es erzeugt, via hat es zuletzt weitergereicht. */
 final class Packet {
-    static final int BEACON = 1, AUDIO = 2, BYE = 3;
-    static final int VOICE = 1, SLOW = 2; // Merkmale: enthaelt Sprache / lief ueber Bluetooth
+    static final int BEACON = 1, AUDIO = 2, BYE = 3, CHAT = 4, WANT = 5;
+    static final int VOICE = 1, SLOW = 2, LIVE = 4; // Merkmale: enthaelt Sprache / lief ueber Bluetooth / gerade geschrieben
     static final int MAX_TTL = 6, HEADER = 20;
-    private static final int MAGIC = 0x57464B32; // "WFK2"
+    private static final int MAGIC = 0x57464B33; // "WFK3"
 
     int type, flags, ttl, channel, origin, via, seq;
     byte[] payload = new byte[0];
@@ -32,7 +32,7 @@ final class Packet {
         p.seq = b.getInt();
         p.payload = new byte[b.remaining()];
         b.get(p.payload);
-        if (p.ttl < 1 || p.ttl > MAX_TTL) return null;
+        if (p.ttl < 1 || p.ttl > MAX_TTL || p.channel < 1 || p.channel > Chat.CHANNELS) return null;
         if (p.type == AUDIO && p.payload.length != Adpcm.SIZE) return null;
         return p;
     }

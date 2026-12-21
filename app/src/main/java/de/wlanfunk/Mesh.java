@@ -3,6 +3,7 @@ package de.wlanfunk;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.LongSupplier;
 
 /**
@@ -24,8 +26,8 @@ final class Mesh {
         boolean slow();
     }
 
-    private static final int MAX_NODES = 32;
-    private static final long NODE_TIMEOUT = 6000, LINK_TIMEOUT = 4000, TALK_HOLD = 600;
+    private static final int MAX_NODES = 32, CHAT_BYTES = 6000;
+    private static final long NODE_TIMEOUT = 6000, LINK_TIMEOUT = 4000, TALK_HOLD = 600, NEVER = Long.MIN_VALUE / 2;
 
     static final class Node {
         final int id;
@@ -36,8 +38,12 @@ final class Mesh {
         private volatile int relays;
         private volatile Set<Integer> neighbours = Collections.emptySet();
         private volatile Link fast, slow;
-        private volatile long seen, fastSeen, slowSeen, talked = Long.MIN_VALUE / 2;
-        Node(int id) { this.id = id; }
+        private volatile long seen, fastSeen, slowSeen, talked = NEVER;
+        private final long[] asked = new long[Chat.CHANNELS];
+        Node(int id) {
+            this.id = id;
+            Arrays.fill(asked, NEVER);
+        }
     }
 
     /** Merkt sich die letzten 64 Laufnummern, um Doppelte zu erkennen. */
@@ -58,17 +64,27 @@ final class Mesh {
     }
 
     final int id;
-    private final byte[] name;
+    final Chat chat = new Chat();
+    private final int author;
+    private final String name;
     private final LongSupplier clock;
     private final Map<Integer, Node> nodes = new ConcurrentHashMap<>();
     /** Abgemeldete Geraete: verspaetete Pakete duerfen sie nicht wieder auftauchen lassen. Kennungen gelten nur einmal. */
     private final Set<Integer> departed = new HashSet<>();
+    private final AtomicLongArray talkedOn = new AtomicLongArray(Chat.CHANNELS);
+    private final long[] askedAny = new long[Chat.CHANNELS];
     private volatile int channel;
     private int beaconSeq, soundSeq;
 
-    Mesh(int id, String name, int channel, LongSupplier clock) {
+    /** id gilt fuer diese Sitzung, author kennzeichnet dauerhaft die eigenen Nachrichten. */
+    Mesh(int id, int author, String name, int channel, LongSupplier clock) {
         this.id = id;
-        this.name = name.substring(0, Math.min(40, name.length())).getBytes(StandardCharsets.UTF_8);
+        this.author = author;
+        this.name = name.substring(0, Math.min(40, name.length()));
+        for (int i = 0; i < Chat.CHANNELS; i++) {
+            talkedOn.set(i, NEVER);
+            askedAny[i] = NEVER;
+        }
         this.channel = channel;
         this.clock = clock;
     }
@@ -84,6 +100,11 @@ final class Mesh {
         for (Node n : nodes.values()) if (n.channel == channel) out.add(n);
         return out;
     }
+
+    /** Wird auf diesem Kanal gerade gesprochen, auch von diesem Geraet? */
+    boolean busy(int c) { return clock.getAsLong() - talkedOn.get(c - 1) < TALK_HOLD; }
+
+    boolean own(Chat.Message m) { return m.author == author; }
 
     int onOtherChannels() { return nodes.size() - onChannel().size(); }
 
@@ -134,9 +155,11 @@ final class Mesh {
         nodes.values().removeIf(n -> now - n.seen > NODE_TIMEOUT);
         List<Integer> ids = new ArrayList<>();
         for (Node n : nodes.values()) if (link(n) != null) ids.add(n.id);
-        ByteBuffer b = ByteBuffer.allocate(1 + ids.size() * 4 + name.length).put((byte) ids.size());
+        byte[] n = name.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer b = ByteBuffer.allocate(1 + ids.size() * 4 + Chat.CHANNELS * 4 + n.length).put((byte) ids.size());
         for (int i : ids) b.putInt(i);
-        emit(Packet.BEACON, b.put(name).array(), announce);
+        for (int c = 1; c <= Chat.CHANNELS; c++) b.putInt(chat.digest(c));
+        emit(Packet.BEACON, b.put(n).array(), announce);
     }
 
     synchronized void bye(Collection<? extends Link> announce) {
@@ -145,11 +168,28 @@ final class Mesh {
 
     /** Stille geht nur an direkte WLAN-Nachbarn, Sprache an alle. */
     synchronized void sound(byte[] payload, boolean voice) {
+        if (voice) talkedOn.set(channel - 1, clock.getAsLong());
         Packet p = own(Packet.AUDIO, voice ? Packet.VOICE : 0, soundSeq++, payload);
         for (Node n : nodes.values()) {
             Link l = link(n);
             if (l != null && (voice || !l.slow() && n.channel == channel)) pass(p, l);
         }
+    }
+
+    /** Schreibt in den eigenen Kanal. */
+    synchronized void write(String text, long wallClock) {
+        spread(chat.write(channel, author, name, text, wallClock), null);
+    }
+
+    /** Neue Nachricht an alle direkten Nachbarn, die sie nicht schon vom vorigen Absender haben. */
+    private void spread(Chat.Message m, Node via) {
+        Packet p = own(Packet.CHAT, Packet.LIVE, 0, m.encode());
+        for (Node n : nodes.values()) if (via == null || !covered(n, via)) reply(p, n);
+    }
+
+    private void reply(Packet p, Node n) {
+        Link l = link(n);
+        if (l != null) pass(p, l);
     }
 
     private Packet own(int type, int flags, int seq, byte[] payload) {
@@ -202,17 +242,30 @@ final class Mesh {
             via.fastSeen = now;
         }
         via.seen = now;
+        // Chat geht von Nachbar zu Nachbar; Doppelte erkennt der Nachrichtenspeicher
+        if (p.type == Packet.CHAT) {
+            Chat.Message m = Chat.Message.decode(p.payload);
+            if (m != null && chat.add(m) && (p.flags & Packet.LIVE) != 0) spread(m, via);
+            return;
+        }
+        if (p.type == Packet.WANT) {
+            for (byte[] m : chat.missing(p.payload, CHAT_BYTES)) reply(own(Packet.CHAT, 0, 0, m), via);
+            return;
+        }
         if (p.origin == id || departed.contains(p.origin)) return;
         Node origin = node(p.origin);
         if (origin == null || !(p.type == Packet.AUDIO ? origin.sounds : origin.beacons).accept(p.seq)) return;
         origin.seen = now;
         origin.channel = p.channel;
         origin.relays = Packet.MAX_TTL - p.ttl;
-        if (p.type == Packet.BEACON) readBeacon(origin, p.payload);
+        if (p.type == Packet.BEACON) readBeacon(origin, p.payload, origin == via);
+        if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
+            origin.talked = now;
+            talkedOn.set(p.channel - 1, now);
+        }
         if (p.type == Packet.AUDIO && p.channel == channel) {
             origin.jitter.setSlow((p.flags & Packet.SLOW) != 0);
             origin.jitter.offer(p.seq, Adpcm.decode(p.payload));
-            if ((p.flags & Packet.VOICE) != 0) origin.talked = now;
         }
         boolean worth = p.type != Packet.AUDIO || (p.flags & Packet.VOICE) != 0;
         if (p.ttl > 1 && worth) forward(p, via);
@@ -227,11 +280,13 @@ final class Mesh {
         p.ttl--;
         p.via = id;
         for (Node n : nodes.values()) {
-            if (n == via || n.id == p.origin) continue;
-            if (via.neighbours.contains(n.id) && n.neighbours.contains(via.id)) continue; // hat es schon
-            Link l = link(n);
-            if (l != null) pass(p, l);
+            if (n.id != p.origin && !covered(n, via)) reply(p, n);
         }
+    }
+
+    /** Hat n ein Paket von via schon selbst bekommen? */
+    private static boolean covered(Node n, Node via) {
+        return n == via || via.neighbours.contains(n.id) && n.neighbours.contains(via.id);
     }
 
     private Node node(int nodeId) {
@@ -243,13 +298,25 @@ final class Mesh {
         return n;
     }
 
-    private static void readBeacon(Node n, byte[] payload) {
-        if (payload.length == 0 || payload[0] < 0 || payload.length < 1 + payload[0] * 4) return;
+    private void readBeacon(Node n, byte[] payload, boolean direct) {
+        if (payload.length == 0 || payload[0] < 0 || payload.length < 1 + (payload[0] + Chat.CHANNELS) * 4) return;
         ByteBuffer b = ByteBuffer.wrap(payload);
         Set<Integer> ids = new HashSet<>();
         for (int i = b.get(); i > 0; i--) ids.add(b.getInt());
         n.neighbours = ids;
+        for (int c = 1; c <= Chat.CHANNELS; c++) {
+            int digest = b.getInt();
+            if (direct && digest != chat.digest(c)) ask(n, c);
+        }
         String s = new String(payload, b.position(), Math.min(160, b.remaining()), StandardCharsets.UTF_8);
         if (!s.isEmpty()) n.name = s;
+    }
+
+    /** Der Nachbar hat andere Nachrichten: fehlende anfordern, aber nicht bei allen Nachbarn zugleich. */
+    private void ask(Node n, int c) {
+        long now = clock.getAsLong();
+        if (now - askedAny[c - 1] < 300 || now - n.asked[c - 1] < 1500) return;
+        askedAny[c - 1] = n.asked[c - 1] = now;
+        reply(own(Packet.WANT, 0, 0, chat.inventory(c)), n);
     }
 }

@@ -58,7 +58,7 @@ public class MeshTest {
     }
 
     private void build(int devices, String... pairs) {
-        for (int i = 0; i < devices; i++) net.add(new Mesh(100 + i, "N" + i, 1, () -> now));
+        for (int i = 0; i < devices; i++) net.add(new Mesh(100 + i, i, "N" + i, 1, () -> now));
         for (String p : pairs) reach.add(p);
         seconds(4);
     }
@@ -179,12 +179,13 @@ public class MeshTest {
     @Test public void survivesGarbage() {
         build(2, "0-1");
         for (int i = 0; i < 20_000; i++) {
-            byte[] b = new byte[random.nextInt(300)];
+            byte[] b = new byte[random.nextInt(400)];
             random.nextBytes(b);
             if (b.length > 8) {
                 System.arraycopy(new Packet().encode(), 0, b, 0, 4);
-                b[4] = (byte) (1 + random.nextInt(3));
+                b[4] = (byte) (1 + random.nextInt(5));
                 b[6] = 3;
+                b[7] = (byte) (1 + random.nextInt(8));
             }
             net.get(0).receive(b, 0, b.length, link(0, 1));
             air.clear();
@@ -195,7 +196,7 @@ public class MeshTest {
         Packet p = new Packet();
         p.type = Packet.BEACON;
         p.ttl = 6;
-        p.channel = 16;
+        p.channel = 8;
         p.origin = -77;
         p.via = 5;
         p.seq = 1 << 30;
@@ -206,5 +207,104 @@ public class MeshTest {
         assertEquals(p.seq, q.seq);
         assertEquals(p.channel, q.channel);
         assertArrayEquals(p.payload, q.payload);
+    }
+
+    // ---- Chat ----
+
+    private String chat(int device, int channel) {
+        StringBuilder b = new StringBuilder();
+        for (Chat.Message m : net.get(device).chat.messages(channel)) b.append(m.text).append(' ');
+        return b.toString().trim();
+    }
+
+    private void write(int device, String text) {
+        net.get(device).write(text, now);
+        deliver();
+    }
+
+    @Test public void messagesReachWholeChainAtOnce() {
+        build(8, "0-1", "1-2", "2-3", "3-4", "4-5", "5-6", "6-7");
+        write(0, "Hallo");
+        for (int i = 0; i < 8; i++) assertEquals("Hallo", chat(i, 1)); // weiter als die Sprache
+        assertEquals(1, net.get(7).chat.unread(1));
+        assertEquals(0, net.get(0).chat.unread(1));
+    }
+
+    @Test public void newDeviceGetsHistoryFromSurvivor() {
+        build(3, "0-1");
+        write(0, "eins");
+        write(1, "zwei");
+        net.get(1).setChannel(5);
+        write(1, "fuenf");
+        reach.clear(); // Geraet 0 geht, 1 bleibt, 2 kommt neu dazu
+        reach.add("1-2");
+        seconds(4);
+        assertEquals("eins zwei", chat(2, 1));
+        assertEquals("fuenf", chat(2, 5));
+    }
+
+    @Test public void separatedGroupsMerge() {
+        build(4, "0-1", "2-3");
+        write(0, "A");
+        now += 10;
+        write(3, "B");
+        reach.add("1-2");
+        seconds(6);
+        for (int i = 0; i < 4; i++) assertEquals("A B", chat(i, 1));
+    }
+
+    @Test public void lostMessagesAreRepaired() {
+        build(3, "0-1", "1-2");
+        loss = 0.4;
+        for (int i = 0; i < 20; i++, now += 5) write(i % 3, "m" + i);
+        seconds(60);
+        assertEquals(20, net.get(0).chat.count(1));
+        assertEquals(chat(0, 1), chat(1, 1));
+        assertEquals(chat(0, 1), chat(2, 1));
+    }
+
+    @Test public void onlyNewestAreKeptAndExchangeStops() {
+        build(2);
+        for (int i = 0; i < 130; i++, now += 5) write(i % 2, "m" + i);
+        for (int i = 0; i < 100; i++, now += 5) write(1, "n" + i);
+        reach.add("0-1");
+        seconds(30);
+        assertEquals(Chat.KEEP, net.get(0).chat.count(1));
+        assertEquals(chat(0, 1), chat(1, 1));
+        sent = 0;
+        seconds(5);
+        assertEquals(10, sent); // nur noch Kennungen
+    }
+
+    @Test public void historyIsNotSentByEveryone() {
+        build(6, "0-1", "0-2", "0-3", "0-4", "1-2", "1-3", "1-4", "2-3", "2-4", "3-4");
+        for (int i = 0; i < 30; i++, now += 5) write(0, "m" + i);
+        for (int i = 0; i < 5; i++) reach.add(i + "-5");
+        sent = 0;
+        seconds(5);
+        assertEquals(30, net.get(5).chat.count(1));
+        assertTrue("Pakete: " + sent, sent < 5 * 30 + 30 * 3 + 60);
+    }
+
+    @Test public void busyChannelIsVisibleElsewhere() {
+        build(3, "0-1", "1-2");
+        net.get(2).setChannel(4);
+        seconds(2);
+        talk(10, true);
+        assertTrue(net.get(2).busy(1));
+        assertTrue(net.get(0).busy(1));
+        assertTrue(!net.get(2).busy(4));
+        now += 1000;
+        assertTrue(!net.get(2).busy(1));
+    }
+
+    @Test public void messageRoundTripAndLimits() {
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < Chat.MAX_TEXT / 2; i++) t.append("\uD83D\uDE00");
+        Chat.Message m = new Chat().write(8, 7, "Jörg", t.toString(), 5), n = Chat.Message.decode(m.encode());
+        assertEquals(m.text, n.text);
+        assertEquals("Jörg", n.name);
+        assertEquals(7, n.author);
+        assertEquals(m, n);
     }
 }

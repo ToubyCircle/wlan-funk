@@ -42,6 +42,5 @@ android {
 
 dependencies {
     implementation 'com.google.android.gms:play-services-nearby:19.3.0' // Verbindungen ohne WLAN
-    implementation 'com.google.zxing:core:3.5.3' // QR-Code
     testImplementation 'junit:junit:4.13.2'
 }

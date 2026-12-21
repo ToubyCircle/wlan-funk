@@ -4,76 +4,124 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Typeface;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import java.util.List;
 
-/** Reiter "Funk": Sprechen von App zu App. */
+/** Die Oberflaeche: Kanalkacheln, Chat und Mikrofon. */
 final class RadioPage {
-    private static final int CHANNELS = 16;
+    private static final int COLUMNS = 4;
     private final MainActivity activity;
     final LinearLayout view;
-    private final TextView channelView, status, contacts, hint;
-    private final Button main, off, allow, diagnosis;
+    private final LinearLayout top;
+    private final TextView status, contacts, hint, intro;
+    private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
+    private final ChatView chat;
+    private final Button main, off, allow, more;
 
     RadioPage(MainActivity a) {
         activity = a;
-        view = Ui.page(a);
-        Ui.text(view, 16, Ui.MUTED, 0).setText("Kanal");
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER);
-        channelView = new TextView(a);
-        channelView.setTextSize(64);
-        channelView.setTextColor(Ui.TEXT);
-        channelView.setTypeface(Typeface.DEFAULT_BOLD);
-        channelView.setGravity(Gravity.CENTER);
-        int side = Ui.dp(a, 64);
-        row.addView(step("−", "Kanal runter", -1), new LinearLayout.LayoutParams(side, side));
-        row.addView(channelView, new LinearLayout.LayoutParams(Ui.dp(a, 120), -2));
-        row.addView(step("+", "Kanal hoch", 1), new LinearLayout.LayoutParams(side, side));
-        view.addView(row);
+        view = new LinearLayout(a);
+        view.setOrientation(LinearLayout.VERTICAL);
+        int side = Ui.dp(a, 16);
+        view.setPadding(side, Ui.dp(a, 8), side, side);
 
-        contacts = Ui.text(view, 20, Ui.TEXT, 20);
-        contacts.setLineSpacing(0, 1.3f);
-        status = Ui.text(view, 16, Ui.MUTED, 8);
-        hint = Ui.text(view, 16, Ui.AMBER, 12);
-        view.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout header = new LinearLayout(a);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        status = Ui.text(a, 18, Ui.TEXT);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        more = Ui.button(a, "⋮", 22);
+        Ui.paint(more, Ui.DARK, Ui.DARK);
+        more.setContentDescription("Mehr");
+        more.setOnClickListener(v -> openMenu());
+        header.addView(more, new LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 48)));
 
-        main = Ui.wide(view, "", 96, 24);
-        main.setTextSize(20);
+        top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.addView(header, new LinearLayout.LayoutParams(-1, Ui.dp(a, 48)));
+        int gap = Ui.dp(a, 4);
+        LinearLayout row = null;
+        for (int i = 0; i < tiles.length; i++) {
+            if (i % COLUMNS == 0) {
+                row = new LinearLayout(a);
+                row.setPadding(-gap, 0, -gap, 0);
+                top.addView(row);
+            }
+            int channel = i + 1;
+            tiles[i] = new ChannelTile(a, channel);
+            tiles[i].setOnClickListener(v -> {
+                RadioService.setChannel(activity, channel);
+                update();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(a, 64), 1);
+            lp.setMargins(gap, gap, gap, gap);
+            row.addView(tiles[i], lp);
+        }
+        contacts = Ui.text(a, 15, Ui.MUTED);
+        contacts.setPadding(0, gap, 0, 0);
+        contacts.setMaxLines(3);
+        top.addView(contacts);
+        hint = Ui.text(a, 15, Ui.AMBER);
+        hint.setPadding(0, gap, 0, gap);
+        top.addView(hint);
+        allow = Ui.button(a, "Funk ohne WLAN erlauben", 16);
+        allow.setOnClickListener(v -> activity.askForMesh());
+        top.addView(allow, new LinearLayout.LayoutParams(-1, Ui.dp(a, 48)));
+        view.addView(top);
+
+        chat = new ChatView(a);
+        view.addView(chat, new LinearLayout.LayoutParams(-1, 0, 1));
+        intro = Ui.text(a, 17, Ui.MUTED);
+        intro.setGravity(Gravity.CENTER);
+        intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Jedes Handy leitet an weiter entfernte weiter.");
+        view.addView(intro, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout controls = new LinearLayout(a);
+        main = Ui.button(a, "", 18);
         main.setOnClickListener(v -> {
             Radio r = RadioService.radio;
             if (r == null) activity.startRadio();
             else r.setMuted(!r.isMuted());
             update();
         });
-        off = Ui.wide(view, "Funk ausschalten", 56, 12);
+        controls.addView(main, new LinearLayout.LayoutParams(0, Ui.dp(a, 64), 1));
+        off = Ui.button(a, "Aus", 18);
+        off.setContentDescription("Funk ausschalten");
         off.setOnClickListener(v -> {
             RadioService.stop(activity);
             activity.updateSoon();
         });
-        allow = Ui.wide(view, "Funk ohne WLAN erlauben", 56, 12);
-        allow.setOnClickListener(v -> activity.askForMesh());
-        diagnosis = Ui.wide(view, "Diagnose", 56, 12);
-        diagnosis.setOnClickListener(v -> showDiagnosis());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, 72), Ui.dp(a, 64));
+        lp.leftMargin = Ui.dp(a, 8);
+        controls.addView(off, lp);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.topMargin = Ui.dp(a, 8);
+        view.addView(controls, cp);
+
+        // Bei offener Tastatur bleibt sonst kein Platz fuer den Chat
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            boolean tight = b - t < Ui.dp(a, 440) && chat.keyboardOpen();
+            if (tight == (top.getVisibility() == View.GONE)) return;
+            v.post(() -> {
+                Ui.show(top, !tight);
+                Ui.show(controls, !tight);
+            });
+        });
     }
 
-    private Button step(String label, String description, int delta) {
-        Button b = Ui.button(activity, label, 28);
-        Ui.paint(b, Ui.PANEL, Ui.TEXT);
-        b.setContentDescription(description);
-        b.setOnClickListener(v -> {
-            RadioService.setChannel(activity, Math.floorMod(RadioService.channel(activity) - 1 + delta, CHANNELS) + 1);
-            update();
+    private void openMenu() {
+        PopupMenu m = new PopupMenu(activity, more);
+        m.getMenu().add("Diagnose").setOnMenuItemClickListener(i -> {
+            showDiagnosis();
+            return true;
         });
-        return b;
+        m.show();
     }
 
     private void showDiagnosis() {
@@ -88,38 +136,48 @@ final class RadioPage {
     void update() {
         Radio r = RadioService.radio;
         boolean on = r != null;
-        Ui.set(channelView, String.valueOf(RadioService.channel(activity)));
-        diagnosis.setVisibility(on ? View.VISIBLE : View.GONE);
-        off.setVisibility(on ? View.VISIBLE : View.GONE);
+        int channel = RadioService.channel(activity);
+        Ui.show(chat, on);
+        Ui.show(intro, !on);
+        Ui.show(off, on);
+        Ui.show(more, on);
+        if (on) chat.update(r, channel);
+        for (int i = 0; i < tiles.length; i++) {
+            int c = i + 1;
+            if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c));
+            else tiles[i].update(c == channel, false, 0, 0);
+        }
         boolean denied = on && Permissions.missing(activity, Permissions.mesh()).length > 0;
-        allow.setVisibility(denied ? View.VISIBLE : View.GONE);
-        Ui.set(hint, !on ? "" : denied ? "Ohne „Standort“ (genau) und „Geräte in der Nähe“ funkt die App nur im gemeinsamen WLAN."
-                : r.hint() == null ? "" : r.hint());
+        Ui.show(allow, denied);
+        String warning = !on ? null : r.micFailed() ? "Mikrofon nicht verfügbar. Nutzt es gerade eine andere App?"
+                : denied ? "Ohne „Standort“ (genau) und „Geräte in der Nähe“ funkt die App nur im gemeinsamen WLAN." : r.hint();
+        Ui.show(hint, warning != null);
+        Ui.set(hint, warning == null ? "" : warning);
 
         if (!on) {
-            Ui.paint(main, Ui.AMBER, Ui.DARK);
+            Ui.set(status, "WLAN-Funk");
+            Ui.show(contacts, false);
+            Ui.paint(main, Ui.AMBER, Ui.AMBER);
+            main.setTextColor(Ui.DARK);
             Ui.set(main, "Funk einschalten");
-            Ui.set(contacts, "");
-            Ui.set(status, "Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Jedes Handy leitet Durchsagen an weiter entfernte weiter.");
+            main.setContentDescription(null);
             return;
         }
-        Ui.paint(main, r.isMuted() ? Ui.RED : Ui.GREEN, r.isMuted() ? Ui.TEXT : Ui.DARK);
-        Ui.set(main, r.isMuted() ? "Du bist stumm\nAntippen zum Einschalten" : "Mikrofon ist an\nAntippen zum Stummschalten");
+        int color = r.isMuted() ? Ui.RED : Ui.GREEN;
+        Ui.paint(main, color, color);
+        main.setTextColor(r.isMuted() ? Ui.TEXT : Ui.DARK);
+        Ui.set(main, r.isMuted() ? "Du bist stumm" : "Mikrofon ist an");
+        main.setContentDescription(r.isMuted() ? "Du bist stumm, zum Einschalten antippen" : "Mikrofon ist an, zum Stummschalten antippen");
 
         List<Radio.Contact> list = r.contacts();
-        SpannableStringBuilder b = new SpannableStringBuilder();
-        for (Radio.Contact c : list) {
-            if (b.length() > 0) b.append('\n');
-            int start = b.length();
-            b.append(c.name).append(c.talking ? " spricht" : "")
-                    .append(c.bluetooth ? " (Bluetooth)" : c.relays == 0 ? "" : c.relays == 1 ? " (über 1 Relais)" : " (über " + c.relays + " Relais)");
-            b.setSpan(new ForegroundColorSpan(c.talking ? 0xFF7FD6A8 : Ui.TEXT), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
+        int others = r.mesh.onOtherChannels(), all = list.size() + others;
+        Ui.set(status, all == 0 ? "Suche andere Handys …" : all == 1 ? "1 Handy verbunden" : all + " Handys verbunden");
+        StringBuilder b = new StringBuilder();
+        for (Radio.Contact c : list)
+            b.append(b.length() == 0 ? "Hier: " : ", ").append(c.name).append(c.talking ? " spricht" : "")
+                    .append(c.bluetooth ? " (Bluetooth)" : c.relays == 0 ? "" : " (über " + c.relays + " Relais)");
+        if (list.isEmpty() && others > 0) b.append("Auf diesem Kanal ist sonst niemand.");
         Ui.set(contacts, b);
-        int others = r.mesh.onOtherChannels();
-        String relays = others == 0 ? "" : "\n" + others + (others == 1 ? " Gerät" : " Geräte") + " auf anderen Kanälen, leiten nur weiter";
-        Ui.set(status, r.micFailed() ? "Mikrofon nicht verfügbar. Nutzt es gerade eine andere App?"
-                : !list.isEmpty() ? (list.size() == 1 ? "Verbunden" : list.size() + " Geräte verbunden") + relays
-                : "Suche andere Handys auf diesem Kanal … Ohne WLAN kann das bis zu einer Minute dauern." + relays);
+        Ui.show(contacts, b.length() > 0);
     }
 }

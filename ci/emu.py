@@ -53,17 +53,20 @@ class Device:
         print('nicht gefunden:', self.serial, part, '|', self.text())
         return False
 
-    def scroll(self, down):
-        a, b = ('500', '120') if down else ('150', '520')
-        for _ in range(3): self.shell('input', 'swipe', '160', a, '160', b)
+    def write(self, message):
+        """Schreibt in den Chat des gewaehlten Kanals."""
+        self.tap('Nachricht an')
+        self.shell('input', 'text', message)
+        time.sleep(1)
+        self.tap('Senden')
+        if 'mInputShown=true' in self.shell('dumpsys', 'input_method'): self.shell('input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(1)
 
     def diagnosis(self):
-        self.scroll(True)
-        self.tap('Diagnose')
+        self.tap('Mehr'); self.tap('Diagnose')
         text = next((t for t, _ in self.screen() if t.startswith('App ')), 'keine Diagnose')
         self.shell('input', 'keyevent', 'KEYCODE_BACK')
-        self.scroll(False)
+        time.sleep(1)
         print('DIAG', self.serial, '\n  DIAG ' + text.replace('\n', '\n  DIAG '), flush=True)
         return text
 

@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Funk von App zu App: findet Geraete im lokalen Netz und uebertraegt Sprache in beide Richtungen per UDP. */
@@ -94,6 +96,7 @@ final class Radio {
     private final WifiManager.MulticastLock multicastLock;
     private final WifiManager.WifiLock wifiLock;
     private final PowerManager.WakeLock wakeLock;
+    private final ExecutorService outbox = Executors.newSingleThreadExecutor(); // Senden ist im UI-Thread verboten
     private final List<Thread> threads = new ArrayList<>();
 
     private volatile boolean running, muted, micFailed;
@@ -127,10 +130,10 @@ final class Radio {
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { chooseSpeaker(); }
     };
 
-    Radio(Context c, int channel) {
+    Radio(Context c, int channel, int author) {
         context = c;
         String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
-        mesh = new Mesh(new Random().nextInt(), n == null || n.trim().isEmpty() ? Build.MODEL : n.trim(), channel,
+        mesh = new Mesh(new Random().nextInt(), author, n == null || n.trim().isEmpty() ? Build.MODEL : n.trim(), channel,
                 SystemClock::elapsedRealtime);
         connectivity = c.getSystemService(ConnectivityManager.class);
         audio = c.getSystemService(AudioManager.class);
@@ -160,6 +163,7 @@ final class Radio {
 
     void stop() {
         closeLinks();
+        outbox.shutdown();
         running = false;
         connectivity.unregisterNetworkCallback(networkCallback);
         audio.unregisterAudioDeviceCallback(deviceCallback);
@@ -180,6 +184,8 @@ final class Radio {
     }
 
     void setChannel(int c) { mesh.setChannel(c); }
+
+    void write(String text) { outbox.execute(() -> mesh.write(text, System.currentTimeMillis())); }
 
     /** Startet alle Wege ohne WLAN; nur im UI-Thread aufrufen. Auch nach neu erteilten Berechtigungen. */
     void openLinks() {

@@ -1,8 +1,8 @@
 # WLAN-Funk
 
-Freihändiges Walkie-Talkie für Android. Kein Server im Internet, kein Konto.
+Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein Konto.
 
-## Funk (App zu App, als Mesh)
+## Funk
 
 1. App auf allen Handys öffnen und „Funk einschalten“ antippen.
 2. Berechtigungen erlauben. Bluetooth, WLAN und Standort einschalten.
@@ -16,19 +16,21 @@ Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
 
 **Relais:** Jedes Handy leitet Sprache an Geräte weiter, die der Absender nicht selbst erreicht, auch wenn es auf einem anderen Kanal steht. Bis zu 5 Relais hintereinander.
 
-Findet sich nichts, zeigt „Diagnose“ den Zustand aller Wege.
+Findet sich nichts, zeigt „Diagnose“ im Menü ⋮ den Zustand aller Wege.
 
 Der Ton ist im WLAN nicht zusätzlich verschlüsselt, und jedes Relais kann mithören.
 
-## Browser-Server
+## Chat
 
-Für Geräte ohne App: Das Handy stellt eine Webseite bereit, über die Browser miteinander sprechen (WebRTC, verschlüsselt). Zertifikatswarnung bestätigen und Mikrofon erlauben. Browser und der Reiter „Funk“ hören sich gegenseitig nicht.
+Jeder der 8 Kanäle ist zugleich ein Gruppenchat. Jedes eingeschaltete Handy speichert die Nachrichten aller Kanäle (je Kanal die letzten 100) und gibt sie an neu hinzukommende weiter. Sie bleiben erhalten, solange mindestens ein Handy eingeschaltet ist; danach sind sie weg.
+
+Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es wird gesprochen, Punkt = enthält Nachrichten, gelb = ungelesen.
 
 ## Technik
 
 - Funk: UDP-Port 47474 und Google Nearby (P2P_CLUSTER), 16 kHz ADPCM in 20-ms-Paketen, Fluten mit Duplikaterkennung (`Mesh.java`)
-- Server: Port 8080 (Hinweisseite) und 8443 (HTTPS mit selbst signiertem Zertifikat)
-- WLANs mit Client-Isolation (oft Gäste-WLANs) blockieren beide Wege.
+- Chat: Geräte vergleichen Prüfsummen je Kanal in ihrer Kennung und holen fehlende Nachrichten nach (`Chat.java`)
+- WLANs mit Client-Isolation (oft Gäste-WLANs) blockieren den Weg über WLAN.
 - Jeder Push auf `main` prüft den Code, baut die APK und testet sie in Emulatoren (`ci/`), auch mit zwei Geräten gegeneinander. Nur wenn alles besteht, erscheint sie unter **Releases**.
 - Die Hauptversion steht in `gradle.properties` (`app.major`).
 - `app/debug.keystore` ist ein reiner Test-Schlüssel.

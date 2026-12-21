@@ -1,5 +1,5 @@
-"""Prueft die App in einem Emulator: Funk gegen ein simuliertes zweites Geraet, danach den Browser-Server."""
-import re, socket, ssl, struct, sys, threading, time, urllib.request
+"""Prueft die App in einem Emulator: erst Funk gegen ein simuliertes zweites Geraet, danach den Chat."""
+import re, socket, struct, sys, threading, time
 
 from emu import Device
 
@@ -16,16 +16,18 @@ def tap(part):
 # ---- simuliertes Geraet ----
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(('172.17.0.1', 47474))  # Docker-Adresse des Runners; Android verwirft Absender 127.0.0.1
-alive, channel, far = True, 1, False
+alive, far = True, False
 
-def packet(kind, seq, payload, flags=0, origin=4711, ttl=6):
-    return struct.pack('>IBBBBIII', 0x57464B32, kind, flags, ttl, channel, origin, 4711, seq) + payload
+NOTHING = bytes(33)  # Kennung ohne Nachbarn und ohne Nachrichten
+
+def packet(kind, seq, payload, flags=0, origin=4711, ttl=6, channel=1):
+    return struct.pack('>IBBBBIII', 0x57464B33, kind, flags, ttl, channel, origin, 4711, seq) + payload
 
 def beacon():
     seq = 0
     while alive:
-        sock.sendto(packet(1, seq, b'\0' + 'Testgerät'.encode()), ('127.0.0.1', 47475))
-        if far: sock.sendto(packet(1, seq, b'\0' + b'Ferngeraet', origin=4712, ttl=5), ('127.0.0.1', 47475))
+        sock.sendto(packet(1, seq, NOTHING + 'Testgerät'.encode()), ('127.0.0.1', 47475))
+        if far: sock.sendto(packet(1, seq, NOTHING + b'Ferngeraet', origin=4712, ttl=5), ('127.0.0.1', 47475))
         seq += 1
         time.sleep(1)
 
@@ -36,7 +38,7 @@ def count(kind, seconds):
     found = []
     for block in re.split(r'\n(?=\d\d:)', x):
         d = bytes.fromhex(''.join(re.findall(r'(?m)^\s+0x[0-9a-f]+:\s+(.*)$', block)).replace(' ', ''))[28:]
-        if d[:4] != b'WFK2' or d[4] != kind: continue
+        if d[:4] != b'WFK3' or d[4] != kind: continue
         h, m, sec = re.match(r'(\d+):(\d+):([\d.]+)', block.strip()).groups()
         found.append((int(h) * 3600 + int(m) * 60 + float(sec), struct.unpack('>I', d[16:20])[0], d[20:]))
     return found
@@ -51,14 +53,14 @@ def tone(seconds):
         time.sleep(0.02)
 
 def radio():
-    global channel, far
+    global far
     check(phone.shows('Funk einschalten', 30), 'App startet')
     tap('Funk einschalten')
     check(phone.shows('Mikrofon ist an'), 'Funk laeuft')
     threading.Thread(target=beacon, daemon=True).start()
     check(phone.shows('Testgerät'), 'Geraet gefunden')
     b = count(1, 7)
-    check(len(b) >= 2 and len(b[0][2]) > 1, 'Eigene Kennung')
+    check(len(b) >= 2 and len(b[0][2]) > 33, 'Eigene Kennung')
     a = count(2, 4)
     check(40 <= rate(a) <= 60, f'Dauerhafte Tonuebertragung ({rate(a):.0f} Pakete/s, soll 50)')
     numbers = [p[1] for p in a]
@@ -67,8 +69,10 @@ def radio():
     check(phone.shows('Testgerät spricht'), 'Empfangener Ton wird erkannt'); t.join()
     tap('Mikrofon ist an'); check(phone.shows('stumm') and not count(2, 3), 'Stumm sendet nichts')
     tap('Du bist stumm'); check(rate(count(2, 4)) > 40, 'Wieder an')
-    tap('Kanal hoch'); check(phone.shows('Suche andere') and not count(2, 3), 'Anderer Kanal ist getrennt')
-    tap('Kanal runter'); check(phone.shows('Testgerät'), 'Zurueck auf Kanal 1')
+    t = threading.Thread(target=tone, args=(15,)); t.start()
+    tap('Kanal 2'); check(phone.shows('Auf diesem Kanal ist sonst niemand') and not count(2, 3), 'Anderer Kanal ist getrennt')
+    check(phone.shows('Kanal 1, es wird gesendet', 8), 'Kachel zeigt Sprache auf anderem Kanal'); t.join()
+    tap('Kanal 1'); check(phone.shows('Hier: Testgerät'), 'Zurueck auf Kanal 1')
     far = True; check(phone.shows('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar'); far = False
     phone.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
     n = rate(count(2, 4)); check(n > 40, f'Display aus: Ton laeuft weiter ({n:.0f} Pakete/s)')
@@ -76,30 +80,32 @@ def radio():
     d = phone.diagnosis()
     check('Fehlt:' not in d and 'sichtbar' in d, 'Nearby laeuft, alle Berechtigungen da')
     tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and not count(2, 3), 'Ausschalten')
-    tap('Funk einschalten'); check(phone.shows('Testgerät', 20), 'Erneut einschalten')
-    tap('Funk ausschalten')
 
-def server():
-    tap('Browser-Server'); tap('Server starten')
-    check(phone.shows('scannen'), 'Server laeuft')
-    phone.adb('forward', 'tcp:18080', 'tcp:8080'); phone.adb('forward', 'tcp:18443', 'tcp:8443')
-    c = ssl._create_unverified_context()
-    get = lambda u, **k: urllib.request.urlopen(u, timeout=10, **k).read().decode()
-    check('Mitsprechen' in get('http://localhost:18080/'), 'HTTP')
-    check('Mitsprechen' in get('https://localhost:18443/', context=c), 'HTTPS')
-    check('token' in get('https://localhost:18443/join?channel=3&name=Test', context=c, data=b''), 'Beitritt')
-    ip = re.search(r'http://([\d.]+):', phone.text())[1]
-    page = phone.shell("(printf 'GET / HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n'; sleep 2) | nc -w 5 " + ip + ' 8080')
-    check('Zertifikat' in page, 'Hinweisseite')
-    phone.scroll(True); tap('Server stoppen'); tap('Server starten')
-    check(phone.shows('scannen') and 'Mitsprechen' in get('https://localhost:18443/', context=c), 'Server-Neustart')
-    phone.scroll(True); tap('Server stoppen'); check(phone.shows('Server starten'), 'Server stoppen')
+def message(number, channel, name, text, flags=4):
+    name = name.encode()
+    data = struct.pack('>qqBIB', number, int(time.time() * 1000), channel, 99, len(name)) + name + text.encode()
+    sock.sendto(packet(4, 0, data, flags=flags), ('127.0.0.1', 47475))
+
+def chat():
+    tap('Funk einschalten'); check(phone.shows('Hier: Testgerät', 20), 'Erneut einschalten')
+    check(phone.shows('Noch keine Nachrichten auf Kanal 1'), 'Leerer Chat')
+    message(1, 3, 'Testgerät', 'Grüße aus Kanal 3'); message(1, 3, 'Testgerät', 'Grüße aus Kanal 3'); message(2, 3, 'Testgerät', 'Nachtrag', flags=0)
+    check(phone.shows('Kanal 3, 2 Nachrichten, 2 neu'), 'Kachel zeigt neue Nachrichten, Doppelte zaehlen nicht')
+    tap('Kanal 3'); check(phone.shows('Grüße aus Kanal 3') and phone.shows('Nachtrag'), 'Nachrichten werden angezeigt')
+    print('UI', phone.text())
+    tap('Kanal 1'); check(phone.shows('Kanal 3, 2 Nachrichten |'), 'Gelesen, Nachrichten bleiben sichtbar markiert')
+    phone.write('Hallo-Mesh'); check(phone.shows('Hallo-Mesh') and phone.shows('Kanal 1, gewählt, 1 Nachricht'), 'Eigene Nachricht')
+    # Ein neues Geraet ohne Nachrichten fragt nach Kanal 1 und 3
+    threading.Timer(2, lambda: [sock.sendto(packet(5, 0, bytes([c])), ('127.0.0.1', 47475)) for c in (1, 3)]).start()
+    sent = [p[2][22:].decode(errors='replace') for p in count(4, 6)]
+    check(any('Hallo-Mesh' in m for m in sent) and any('Nachtrag' in m for m in sent), f'Verlauf wird weitergegeben {sent}')
+    tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, gewählt, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
 
 phone.install()
 phone.start()
 phone.adb('root'); time.sleep(3); phone.adb('wait-for-device')  # tcpdump braucht root
 phone.adb('emu', 'redir', 'add', 'udp:47475:47474')
-for part in (radio, server):
+for part in (radio, chat):
     try:
         part()
     except Exception as e:

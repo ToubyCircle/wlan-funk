@@ -1,4 +1,4 @@
-"""Laesst zwei Exemplare der App einander suchen: erst im gemeinsamen WLAN, dann ganz ohne WLAN."""
+"""Zwei Exemplare der App: finden sich im WLAN, dann ohne WLAN, und gleichen dabei den Chat ab."""
 import os, re, subprocess, sys, time
 
 from emu import Device
@@ -26,7 +26,8 @@ def calm():
 
 def connected():
     calm()
-    a, b = anna.text(), ben.text()
+    here = lambda d: next((t for t, _ in d.screen() if t.startswith('Hier:')), '')
+    a, b = here(anna), here(ben)
     if 'Ben' not in a or 'Anna' not in b: return None
     return 'Bluetooth' if '(Bluetooth)' in a else 'WLAN'
 
@@ -42,23 +43,34 @@ def wait(seconds, ways=1):
         time.sleep(4)
     return seen
 
+failed = []
+
+def check(ok, what):
+    print(('OK   ' if ok else 'FEHLT ') + what, flush=True)
+    if not ok: failed.append(what)
+
 boot_second()
 for phone, name in ((anna, 'Anna'), (ben, 'Ben')):
     phone.install()
     phone.shell('settings', 'put', 'global', 'device_name', name)
-for phone in (anna, ben):
-    phone.start(); time.sleep(10); calm(); phone.tap('Funk einschalten')
-print('ZWEI ---- gemeinsames WLAN ----')
-shared = wait(200)
+anna.start(); time.sleep(10); calm(); anna.tap('Funk einschalten')
+anna.write('Alte-Nachricht')
+ben.start(); time.sleep(10); calm(); ben.tap('Funk einschalten')
+
+check(wait(200), 'Gemeinsames WLAN: verbunden')
+check(ben.shows('Alte-Nachricht', 20), 'Neues Geraet erhaelt alte Nachrichten')
 for phone in (anna, ben):
     phone.diagnosis()
     for line in phone.shell('cmd', 'wifi', 'list-networks').splitlines():
         if re.match(r'\d+ ', line): phone.shell('cmd', 'wifi', 'forget-network', line.split()[0])
-print('ZWEI ---- ohne WLAN ----')
 time.sleep(12)
-alone = wait(240, ways=2)
+check(wait(240, ways=2), 'Ohne WLAN: verbunden')
+ben.write('Ohne-Netz')
+check(anna.shows('Ohne-Netz', 30), 'Nachricht ohne WLAN')
+anna.tap('Funk ausschalten'); time.sleep(3); anna.tap('Funk einschalten')
+check(anna.shows('Alte-Nachricht', 150) and anna.shows('Ohne-Netz', 20), 'Wieder eingeschaltetes Geraet holt den Verlauf zurueck')
+print('UI Anna:', anna.text()); print('UI Ben:', ben.text())
 for phone in (anna, ben): phone.diagnosis()
-stable = all([phone.log() for phone in (anna, ben)])
-print('ZWEI Ergebnis: WLAN', shared or 'KEINE VERBINDUNG', '| ohne WLAN', alone or 'KEINE VERBINDUNG', '| kein Absturz', stable)
+check(all([phone.log() for phone in (anna, ben)]), 'Kein Absturz')
 ben.adb('emu', 'kill')
-sys.exit(0 if shared and alone and stable else 1)
+sys.exit(1 if failed else 0)
