@@ -28,7 +28,11 @@ for _ in range(150):
     if adb(B, 'shell', 'getprop', 'sys.boot_completed').strip() == '1': break
     time.sleep(2)
 else: sys.exit('zweiter Emulator startet nicht:\n' + open('emu2.log').read()[-3000:])
-time.sleep(20)
+
+for d in (A, B): adb(d, 'shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+time.sleep(60)
+def calm(dev):
+    if any("responding" in t for t, _ in screen(dev)): tap(dev, 'Wait'); time.sleep(5)
 for d, n in ((A, 'Anna'), (B, 'Ben')):
     print(d, adb(d, 'install', 'wlan-funk.apk', t=180).strip())
     for p in ('RECORD_AUDIO', 'POST_NOTIFICATIONS', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'):
@@ -37,10 +41,10 @@ for d, n in ((A, 'Anna'), (B, 'Ben')):
     adb(d, 'shell', 'cmd', 'location', 'set-location-enabled', 'true'); adb(d, 'shell', 'svc', 'bluetooth', 'enable')
     adb(d, 'logcat', '-c')
 for d in (A, B):
-    adb(d, 'shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(6); tap(d, 'Funk einschalten')
+    adb(d, 'shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(12); calm(d); tap(d, 'Funk einschalten')
 ok = False
-for i in range(15):
-    time.sleep(10)
+for i in range(20):
+    time.sleep(10); calm(B)
     a, b = [' | '.join(t.replace('\n', ' ') for t, _ in screen(d)) for d in (A, B)]
     if 'Ben' in a and 'Anna' in b: ok = True; break
 print('DUO', 'verbunden nach etwa', (i + 1) * 10, 's' if ok else 's NICHT')

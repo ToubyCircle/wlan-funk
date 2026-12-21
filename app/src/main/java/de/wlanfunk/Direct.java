@@ -150,6 +150,8 @@ final class Direct {
             if (closed) return;
             boolean formed = info != null && info.groupFormed;
             if (formed && info.isGroupOwner) {
+                // Waehrend des Schliessens treffen noch Meldungen ueber die alte Gruppe ein
+                if (state != State.OPENING && state != State.HOST) return;
                 if (state != State.HOST) enter(State.HOST, 20_000 + random.nextInt(25_000));
                 last = "";
                 manager.requestGroupInfo(channel, g -> guests = g == null ? 0 : g.getClientList().size());

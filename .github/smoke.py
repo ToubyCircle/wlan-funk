@@ -111,7 +111,7 @@ try:
     n = rate(count(2, 4)); check(n > 40, f'Display aus: Ton laeuft weiter ({n:.0f} Pakete/s)')
     adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard'); time.sleep(2)
     for _ in range(2): adb('shell', 'input', 'swipe', '160', '500', '160', '150')
-    time.sleep(1); tap('Diagnose'); show('Diagnose'); tap('Schließen')
+    time.sleep(1); tap('Diagnose'); show('Diagnose'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
     adb('shell', 'input', 'swipe', '160', '150', '160', '500'); time.sleep(1)
     tap('Funk ausschalten'); check(wait('Funk einschalten') and not count(2, 2), 'Ausschalten')
 
