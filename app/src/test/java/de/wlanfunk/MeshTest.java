@@ -217,8 +217,10 @@ public class MeshTest {
         return b.toString().trim();
     }
 
+    private final Map<Integer, Integer> channels = new HashMap<>();
+
     private void write(int device, String text) {
-        net.get(device).write(text, now);
+        net.get(device).write(channels.getOrDefault(device, 1), text, now);
         deliver();
     }
 
@@ -226,21 +228,36 @@ public class MeshTest {
         build(8, "0-1", "1-2", "2-3", "3-4", "4-5", "5-6", "6-7");
         write(0, "Hallo");
         for (int i = 0; i < 8; i++) assertEquals("Hallo", chat(i, 1)); // weiter als die Sprache
-        assertEquals(1, net.get(7).chat.unread(1));
-        assertEquals(0, net.get(0).chat.unread(1));
+        assertEquals(1, net.get(7).chat.unread(1).size());
+        assertEquals(0, net.get(0).chat.unread(1).size());
     }
 
     @Test public void newDeviceGetsHistoryFromSurvivor() {
         build(3, "0-1");
         write(0, "eins");
         write(1, "zwei");
-        net.get(1).setChannel(5);
+        channels.put(1, 5);
         write(1, "fuenf");
         reach.clear(); // Geraet 0 geht, 1 bleibt, 2 kommt neu dazu
         reach.add("1-2");
         seconds(4);
         assertEquals("eins zwei", chat(2, 1));
         assertEquals("fuenf", chat(2, 5));
+    }
+
+    @Test public void arrivalsAreReportedOnce() {
+        build(4, "0-1", "0-2", "1-2");
+        List<String> log = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            int device = i;
+            net.get(i).arrival = (m, live) -> log.add(device + m.text + (live ? "neu" : "alt"));
+        }
+        write(0, "A");
+        java.util.Collections.sort(log);
+        assertEquals("[1Aneu, 2Aneu]", log.toString());
+        reach.add("2-3");
+        seconds(4);
+        assertEquals("[1Aneu, 2Aneu, 3Aalt]", log.toString());
     }
 
     @Test public void separatedGroupsMerge() {

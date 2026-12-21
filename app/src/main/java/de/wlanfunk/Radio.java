@@ -43,7 +43,9 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /** Funk von App zu App: findet Geraete im lokalen Netz und uebertraegt Sprache in beide Richtungen per UDP. */
 final class Radio {
@@ -185,7 +187,18 @@ final class Radio {
 
     void setChannel(int c) { mesh.setChannel(c); }
 
-    void write(String text) { outbox.execute(() -> mesh.write(text, System.currentTimeMillis())); }
+    /** Schreibt in den Chat; sent (oder null) erhaelt danach die Nachricht, nicht im UI-Thread. */
+    void write(int channel, String text, Consumer<Chat.Message> sent) {
+        String t = text.substring(0, Math.min(Chat.MAX_TEXT, text.length()));
+        try {
+            outbox.execute(() -> {
+                Chat.Message m = mesh.write(channel, t, System.currentTimeMillis());
+                if (sent != null) sent.accept(m);
+            });
+        } catch (RejectedExecutionException ignored) {
+            // Funk wird gerade beendet
+        }
+    }
 
     /** Startet alle Wege ohne WLAN; nur im UI-Thread aufrufen. Auch nach neu erteilten Berechtigungen. */
     void openLinks() {
@@ -407,8 +420,13 @@ final class Radio {
     @SuppressLint("MissingPermission") // wird vor dem Start des Dienstes geprueft
     private void record() {
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioRecord rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Adpcm.FRAME * 8));
+        AudioRecord.Builder b = new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+                .setBufferSizeInBytes(Math.max(min, Adpcm.FRAME * 8));
+        // Sonst hoert der Sprachassistent, auch der von Android Auto, waehrend des Funks nur Stille
+        if (Build.VERSION.SDK_INT >= 30) b.setPrivacySensitive(false);
+        AudioRecord rec = b.build();
         AcousticEchoCanceler echo = null;
         NoiseSuppressor noise = null;
         try {

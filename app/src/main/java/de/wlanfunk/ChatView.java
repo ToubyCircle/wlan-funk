@@ -75,7 +75,7 @@ final class ChatView extends LinearLayout {
     private void send() {
         String text = input.getText().toString().trim();
         if (text.isEmpty() || RadioService.radio == null) return;
-        RadioService.radio.write(text);
+        RadioService.radio.write(shownChannel, text, null);
         input.setText("");
     }
 
@@ -96,6 +96,7 @@ final class ChatView extends LinearLayout {
         shownVersion = version;
         List<Chat.Message> all = chat.messages(channel);
         chat.markRead(channel);
+        ChatNotices.cancel(getContext(), channel);
         input.setHint("Nachricht an Kanal " + channel);
         list.removeAllViews();
         if (all.isEmpty()) {

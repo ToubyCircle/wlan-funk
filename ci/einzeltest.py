@@ -86,6 +86,30 @@ def message(number, channel, name, text, flags=4):
     data = struct.pack('>qqBIB', number, int(time.time() * 1000), channel, 99, len(name)) + name + text.encode()
     sock.sendto(packet(4, 0, data, flags=flags), ('127.0.0.1', 47475))
 
+def notices():
+    """Benachrichtigung mit Antwort, so wie sie auch Android Auto nutzt."""
+    dump = lambda: phone.shell('dumpsys', 'notification', '--noredact').split('Snoozed')[0]
+    posted = lambda: [n for n in dump().split('NotificationRecord(')[1:] if 'pkg=de.wlanfunk' in n and 'channel=chat' in n]
+    phone.shell('input', 'keyevent', 'KEYCODE_HOME'); time.sleep(2)
+    message(3, 5, 'Testgerät', 'Wo seid ihr?'); time.sleep(4)
+    n = posted()
+    check(len(n) == 1 and 'MessagingStyle' in n[0] and 'Wo seid ihr?' in n[0] and 'Antworten' in n[0] and 'Gelesen' in n[0], 'Benachrichtigung mit Antworten und Gelesen')
+    phone.shell('cmd', 'statusbar', 'expand-notifications'); time.sleep(3)
+    print('UI', phone.text())
+    if not phone.tap('Antworten'): check(False, 'Antwort-Taste in der Benachrichtigung')
+    threading.Timer(3, lambda: (phone.shell('input', 'text', 'Bin-gleich-da'), phone.shell('input', 'keyevent', 'KEYCODE_ENTER'))).start()
+    sent = [p[2][22:].decode(errors='replace') for p in count(4, 12)]
+    print('UI', phone.text())
+    check(any('Bin-gleich-da' in m for m in sent), f'Antwort wird gesendet {sent}')
+    message(4, 6, 'Testgerät', 'Test sechs'); time.sleep(3)
+    phone.shell('am', 'startservice', '-n', 'de.wlanfunk/.ReplyService', '-a', 'de.wlanfunk.READ', '--ei', 'channel', '6'); time.sleep(3)
+    check(not any('Test sechs' in n for n in posted()), 'Gelesen entfernt die Benachrichtigung')
+    phone.shell('cmd', 'statusbar', 'collapse'); time.sleep(1)
+    phone.start(); time.sleep(3)
+    check(phone.shows('Kanal 5, 2 Nachrichten |') and phone.shows('Kanal 6, 1 Nachricht |'), 'Beantwortet und gelesen, auch in der App')
+    tap('Kanal 5'); check(phone.shows('Bin-gleich-da'), 'Antwort steht im Chat'); time.sleep(1)
+    check(not posted(), 'Oeffnen des Kanals entfernt die Benachrichtigung')
+
 def chat():
     tap('Funk einschalten'); check(phone.shows('Hier: Testgerät', 20), 'Erneut einschalten')
     check(phone.shows('Noch keine Nachrichten auf Kanal 1'), 'Leerer Chat')
@@ -99,7 +123,8 @@ def chat():
     threading.Timer(2, lambda: [sock.sendto(packet(5, 0, bytes([c])), ('127.0.0.1', 47475)) for c in (1, 3)]).start()
     sent = [p[2][22:].decode(errors='replace') for p in count(4, 6)]
     check(any('Hallo-Mesh' in m for m in sent) and any('Nachtrag' in m for m in sent), f'Verlauf wird weitergegeben {sent}')
-    tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, gewählt, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
+    notices()
+    tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
 
 phone.install()
 phone.start()

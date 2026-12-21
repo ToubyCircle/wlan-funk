@@ -26,6 +26,8 @@ Jeder der 8 Kanäle ist zugleich ein Gruppenchat. Jedes eingeschaltete Handy spe
 
 Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es wird gesprochen, Punkt = enthält Nachrichten, gelb = ungelesen.
 
+**Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen dafür in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
+
 ## Technik
 
 - Funk: UDP-Port 47474 und Google Nearby (P2P_CLUSTER), 16 kHz ADPCM in 20-ms-Paketen, Fluten mit Duplikaterkennung (`Mesh.java`)

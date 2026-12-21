@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import java.util.Random;
 
@@ -43,9 +45,19 @@ public final class RadioService extends Service {
         deleteFile("server.p12"); // Rest des frueheren Browser-Servers
         showNotice();
         Radio r = new Radio(this, channel(this), author());
+        long started = System.currentTimeMillis();
+        // Der nachgeholte Verlauf von frueher meldet sich nicht, wohl aber seither Verpasstes
+        r.mesh.arrival = (m, live) -> {
+            if (live || m.time > started) new Handler(Looper.getMainLooper()).post(() -> announce(r, m.channel));
+        };
         r.start();
         r.openLinks();
         radio = r;
+    }
+
+    private void announce(Radio r, int channel) {
+        if (r != radio || MainActivity.visible && channel == channel(this)) return; // wird gerade angezeigt
+        ChatNotices.show(this, r.mesh, channel, r.mesh.chat.unread(channel), false);
     }
 
     /** Dauerhafte Benachrichtigung, die Android fuer Hintergrunddienste verlangt. */
@@ -71,6 +83,7 @@ public final class RadioService extends Service {
         Radio r = radio;
         radio = null;
         if (r != null) r.stop();
+        ChatNotices.cancelAll(this);
         super.onDestroy();
     }
 

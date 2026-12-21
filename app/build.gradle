@@ -41,6 +41,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.13.1' // Benachrichtigungen fuer Android Auto
     implementation 'com.google.android.gms:play-services-nearby:19.3.0' // Verbindungen ohne WLAN
     testImplementation 'junit:junit:4.13.2'
 }

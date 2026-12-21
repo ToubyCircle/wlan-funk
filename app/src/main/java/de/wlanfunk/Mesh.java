@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -65,6 +66,8 @@ final class Mesh {
 
     final int id;
     final Chat chat = new Chat();
+    /** Meldet fremde Nachrichten; true, wenn gerade geschrieben, false beim Nachholen des Verlaufs. */
+    volatile BiConsumer<Chat.Message, Boolean> arrival;
     private final int author;
     private final String name;
     private final LongSupplier clock;
@@ -176,9 +179,11 @@ final class Mesh {
         }
     }
 
-    /** Schreibt in den eigenen Kanal. */
-    synchronized void write(String text, long wallClock) {
-        spread(chat.write(channel, author, name, text, wallClock), null);
+    /** Schreibt in den Chat eines Kanals. */
+    synchronized Chat.Message write(int toChannel, String text, long wallClock) {
+        Chat.Message m = chat.write(toChannel, author, name, text, wallClock);
+        spread(m, null);
+        return m;
     }
 
     /** Neue Nachricht an alle direkten Nachbarn, die sie nicht schon vom vorigen Absender haben. */
@@ -245,7 +250,10 @@ final class Mesh {
         // Chat geht von Nachbar zu Nachbar; Doppelte erkennt der Nachrichtenspeicher
         if (p.type == Packet.CHAT) {
             Chat.Message m = Chat.Message.decode(p.payload);
-            if (m != null && chat.add(m) && (p.flags & Packet.LIVE) != 0) spread(m, via);
+            if (m == null || !chat.add(m)) return;
+            boolean live = (p.flags & Packet.LIVE) != 0;
+            if (live) spread(m, via);
+            if (arrival != null && !own(m)) arrival.accept(m, live);
             return;
         }
         if (p.type == Packet.WANT) {

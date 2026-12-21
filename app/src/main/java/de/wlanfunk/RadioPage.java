@@ -144,7 +144,7 @@ final class RadioPage {
         if (on) chat.update(r, channel);
         for (int i = 0; i < tiles.length; i++) {
             int c = i + 1;
-            if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c));
+            if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c).size());
             else tiles[i].update(c == channel, false, 0, 0);
         }
         boolean denied = on && Permissions.missing(activity, Permissions.mesh()).length > 0;

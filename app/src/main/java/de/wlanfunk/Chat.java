@@ -98,10 +98,10 @@ final class Chat {
 
     synchronized int count(int channel) { return of(channel).size(); }
 
-    synchronized int unread(int channel) {
-        int n = 0;
-        for (Message m : of(channel)) if (m.unread) n++;
-        return n;
+    synchronized List<Message> unread(int channel) {
+        List<Message> out = new ArrayList<>();
+        for (Message m : of(channel)) if (m.unread) out.add(m);
+        return out;
     }
 
     synchronized void markRead(int channel) { for (Message m : of(channel)) m.unread = false; }
