@@ -2,59 +2,93 @@ package de.wlanfunk;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
+import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.WriterException;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
-
-import java.net.Inet4Address;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
+/** Rahmen mit den zwei Reitern; fragt auch die Berechtigungen ab. */
 public final class MainActivity extends Activity {
-    private static final int TEXT = 0xFFF1F3F5, MUTED = 0xFFA4ADB6, AMBER = 0xFFF2A33A, DARK = 0xFF14181C, PANEL = 0xFF29313A;
+    private static final int ASK_RADIO = 1, ASK_DIRECT = 2, ASK_NOTICE = 3;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView status, address, members;
-    private ImageView qr;
-    private Button join, toggle;
-    private String shown = "";
+    private RadioPage radioPage;
+    private ServerPage serverPage;
+    private Button radioTab, serverTab;
+    private Runnable afterDirect;
+    private boolean serverShown;
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             update();
-            handler.postDelayed(this, 1000);
+            handler.postDelayed(this, 250);
         }
     };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        buildUi();
-        if (state == null && ServerService.server == null) ServerService.start(this);
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        radioPage = new RadioPage(this);
+        serverPage = new ServerPage(this);
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), 0);
+        radioTab = tab(tabs, "Funk", false);
+        serverTab = tab(tabs, "Browser-Server", true);
+
+        FrameLayout pages = new FrameLayout(this);
+        pages.addView(radioPage.view);
+        pages.addView(serverPage.view);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(pages);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(tabs);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        show(state != null ? state.getBoolean("server") : RadioService.radio == null && ServerService.server != null);
+    }
+
+    private Button tab(LinearLayout parent, String label, boolean server) {
+        Button b = Ui.button(this, label, 16);
+        b.setOnClickListener(v -> show(server));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1);
+        lp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        parent.addView(b, lp);
+        return b;
+    }
+
+    private void show(boolean server) {
+        serverShown = server;
+        radioPage.view.setVisibility(server ? View.GONE : View.VISIBLE);
+        serverPage.view.setVisibility(server ? View.VISIBLE : View.GONE);
+        Ui.paint(radioTab, server ? Ui.DARK : Ui.PANEL, server ? Ui.MUTED : Ui.TEXT);
+        Ui.paint(serverTab, server ? Ui.PANEL : Ui.DARK, server ? Ui.TEXT : Ui.MUTED);
+        radioTab.setSelected(!server);
+        serverTab.setSelected(server);
+        update();
+    }
+
+    private void update() {
+        if (serverShown) serverPage.update();
+        else radioPage.update();
+    }
+
+    void updateSoon() { handler.postDelayed(this::update, 300); }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("server", serverShown);
     }
 
     @Override protected void onStart() {
@@ -63,126 +97,58 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        handler.removeCallbacks(refresh);
+        handler.removeCallbacksAndMessages(null);
         super.onStop();
     }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    // ---- Berechtigungen ----
 
-    private TextView text(LinearLayout parent, int size, int color, int top) {
-        TextView t = new TextView(this);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(top), 0, 0);
-        parent.addView(t);
-        return t;
+    private boolean has(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private Button button(LinearLayout parent, int background, int color, int top) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setTextSize(18);
-        b.setTextColor(color);
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(background);
-        d.setCornerRadius(dp(12));
-        b.setBackground(d);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(60));
-        lp.topMargin = dp(top);
-        parent.addView(b, lp);
-        return b;
+    void startRadio() {
+        if (has(Manifest.permission.RECORD_AUDIO)) RadioService.start(this);
+        else if (Build.VERSION.SDK_INT >= 33)
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, ASK_RADIO);
+        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_RADIO);
+        updateSoon();
     }
 
-    private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(24), dp(24), dp(24), dp(32));
-
-        status = text(root, 18, MUTED, 0);
-        qr = new ImageView(this);
-        qr.setVisibility(View.GONE);
-        qr.setContentDescription("QR-Code mit der Adresse");
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(240), dp(240));
-        lp.topMargin = dp(20);
-        root.addView(qr, lp);
-        address = text(root, 22, TEXT, 16);
-        address.setTypeface(Typeface.DEFAULT_BOLD);
-        address.setTextIsSelectable(true);
-        members = text(root, 16, MUTED, 16);
-
-        join = button(root, AMBER, DARK, 28);
-        join.setText("Auf diesem Handy mitsprechen");
-        join.setOnClickListener(v -> {
-            try {
-                // localhost gilt im Browser als sicher, daher hier ohne Zertifikatswarnung
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:" + WebServer.HTTP + "/")));
-            } catch (ActivityNotFoundException e) {
-                Toast.makeText(this, "Kein Browser gefunden", Toast.LENGTH_LONG).show();
-            }
-        });
-        toggle = button(root, PANEL, TEXT, 12);
-        toggle.setOnClickListener(v -> {
-            if (ServerService.server == null) ServerService.start(this);
-            else ServerService.stop(this);
-            handler.postDelayed(this::update, 300);
-        });
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(root);
-        setContentView(scroll);
+    void startServer() {
+        ServerService.start(this);
+        if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS))
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTICE);
+        updateSoon();
     }
 
-    private void update() {
-        WebServer s = ServerService.server;
-        boolean on = s != null;
-        toggle.setText(on ? "Server stoppen" : "Server starten");
-        join.setVisibility(on ? View.VISIBLE : View.GONE);
-        List<String> ips = on ? addresses() : Collections.emptyList();
-        String url = ips.isEmpty() ? "" : "http://" + ips.get(0) + ":" + WebServer.HTTP;
-        if (!on) status.setText(ServerService.error != null ? ServerService.error : "Server ist aus");
-        else if (ips.isEmpty()) status.setText("Kein WLAN gefunden.\nVerbinde dich mit einem WLAN oder schalte den Hotspot ein.");
-        else status.setText("Mit den anderen Geräten scannen\noder im Browser eingeben:");
-        if (!url.equals(shown)) {
-            shown = url;
-            qr.setImageBitmap(url.isEmpty() ? null : code(url));
-            qr.setVisibility(url.isEmpty() ? View.GONE : View.VISIBLE);
+    private static String directPermission() {
+        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
+    }
+
+    void withDirectPermission(Runnable then) {
+        if (has(directPermission())) {
+            then.run();
+            return;
         }
-        StringBuilder a = new StringBuilder(url);
-        for (int i = 1; i < ips.size(); i++) a.append("\nhttp://").append(ips.get(i)).append(':').append(WebServer.HTTP);
-        if (!a.toString().contentEquals(address.getText())) address.setText(a);
-        List<String> who = on ? s.rooms.describeAll() : Collections.emptyList();
-        members.setText(!on ? "" : who.isEmpty() ? "Noch niemand verbunden" : "Verbunden:\n" + String.join("\n", who));
+        afterDirect = then;
+        requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{directPermission()}
+                : new String[]{directPermission(), Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_DIRECT);
     }
 
-    /** IPv4-Adressen von WLAN und Hotspot, WLAN zuerst. */
-    private static List<String> addresses() {
-        List<String> out = new ArrayList<>();
-        try {
-            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                String n = ni.getName();
-                if (!ni.isUp() || ni.isLoopback() || n.contains("rmnet") || n.startsWith("tun")) continue;
-                for (InterfaceAddress a : ni.getInterfaceAddresses())
-                    if (a.getAddress() instanceof Inet4Address && a.getAddress().isSiteLocalAddress() && a.getBroadcast() != null)
-                        out.add(n.startsWith("wlan") ? 0 : out.size(), a.getAddress().getHostAddress());
-            }
-        } catch (SocketException | RuntimeException ignored) {
-            // Netz wechselt gerade; wird sekuendlich erneut geprueft
-        }
-        return out;
-    }
-
-    private static Bitmap code(String url) {
-        try {
-            int n = 600;
-            BitMatrix m = new QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, n, n);
-            int[] px = new int[n * n];
-            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) px[y * n + x] = m.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
-            return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
-        } catch (WriterException e) {
-            return null;
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (results.length == 0) return; // Abfrage abgebrochen
+        if (code == ASK_RADIO) {
+            if (has(Manifest.permission.RECORD_AUDIO)) startRadio();
+            else toast("Ohne Mikrofon geht es nicht. Erlaube es unter Einstellungen > Apps > WLAN-Funk.");
+        } else if (code == ASK_DIRECT) {
+            if (has(directPermission()) && afterDirect != null) afterDirect.run();
+            else toast(Build.VERSION.SDK_INT >= 33 ? "Bitte „Geräte in der Nähe“ für WLAN-Funk erlauben."
+                    : "Android verlangt für Wi-Fi Direct den genauen Standort.");
+            afterDirect = null;
         }
     }
+
+    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
 }

@@ -22,10 +22,10 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: App im Emulator starten und Server pruefen
         uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, arch: x86_64, script: bash .github/smoke.sh }
+        with: { api-level: 34, arch: x86_64, script: python3 .github/smoke.py }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: emulator, path: smoke, if-no-files-found: ignore }
       - name: Als Release bereitstellen
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v1.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 1.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."
+        run: gh release create "v3.${{ github.run_number }}" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk 3.${{ github.run_number }}" --notes "wlan-funk.apk herunterladen und installieren."

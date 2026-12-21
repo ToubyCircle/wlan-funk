@@ -1,9 +1,5 @@
 package de.wlanfunk;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -33,15 +29,8 @@ public final class ServerService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("server", "Server", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent tap = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
-                PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, "server")
-                .setSmallIcon(R.drawable.ic_stat).setContentTitle("WLAN-Funk läuft")
-                .setContentText("Antippen für Adresse und Stopp").setContentIntent(tap).setOngoing(true).build();
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        else startForeground(1, n);
+        Notices.foreground(this, 1, "Browser-Server läuft", "Antippen für Adresse und Stopp",
+                Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE : 0);
 
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wlanfunk:server");
         wakeLock.acquire();

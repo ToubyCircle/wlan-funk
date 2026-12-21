@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode build
-        versionName "2.${build}"
+        versionName "3.${build}"
     }
     signingConfigs {
         // Fester Test-Schluessel, damit sich neue Versionen ueber alte installieren lassen.
