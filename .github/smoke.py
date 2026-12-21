@@ -17,7 +17,7 @@ def screen():
             x = adb('shell', 'cat', '/sdcard/ui.xml')
             out = []
             for n in re.findall(r'<node [^>]*>', x):
-                t = html.unescape(re.search(r' text="([^"]*)"', n)[1] or re.search(r'content-desc="([^"]*)"', n)[1])
+                t = html.unescape(' / '.join(filter(None, (re.search(k + r'="([^"]*)"', n)[1] for k in (' text', 'content-desc')))))
                 if t: out.append((t, [int(v) for v in re.findall(r'\d+', re.search(r'bounds="([^"]*)"', n)[1])]))
             return out
         time.sleep(1)
@@ -81,6 +81,14 @@ try:
     tap('Funk einschalten')
     check(wait('Mikrofon ist an'), 'Funk laeuft')
     for f in (beacon, listen): threading.Thread(target=f, daemon=True).start()
+    if not wait('Testgerät'):
+        print(adb('root')); time.sleep(3); adb('wait-for-device')
+        sh = lambda c: print('LOG $', c, '\nLOG ' + '\nLOG '.join(adb('shell', c + ' 2>&1').splitlines()), flush=True)
+        sh('ip -4 -o addr'); sh('ip rule'); sh('ip route show table all | grep -v local'); sh('grep -i B972 /proc/net/udp /proc/net/udp6'); sh('cat /proc/sys/net/ipv4/conf/*/rp_filter | tr "\\n" " "')
+        sh('timeout 6 tcpdump -ni any udp port 47474 -c 20'); sh('iptables -nvL INPUT; iptables -nvL bw_INPUT; iptables -nvL fw_INPUT')
+        b = ''.join('\\%03o' % x for x in packet(1, 0, b'Innen'))
+        for ip in ('127.0.0.1', '10.0.2.15', '10.0.2.16'): sh(f"printf '{b}' | nc -u -w 1 {ip} 47474; echo gesendet {ip}")
+        show('Nach Innen-Test')
     check(wait('Testgerät'), 'Geraet gefunden')
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
@@ -116,7 +124,7 @@ try:
     ip = [t for t, _ in screen() if t.startswith('http://')][0].split('/')[2].split(':')[0]
     page = adb('shell', "(printf 'GET / HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n'; sleep 2) | nc -w 5 " + ip + ' 8080')
     check('Zertifikat' in page, 'Hinweisseite')
-    tap('Server stoppen'); check(wait('Server starten'), 'Server stoppen')
+    adb('shell', 'input', 'swipe', '160', '500', '160', '200'); time.sleep(1); tap('Server stoppen'); check(wait('Server starten'), 'Server stoppen')
 except Exception as e:
     check(False, repr(e))
 alive = False
