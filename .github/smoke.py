@@ -57,7 +57,7 @@ def beacon():
 def count(kind, seconds):
     """Pakete, die die App an das simulierte Geraet sendet, mitgelesen im Android-System."""
     time.sleep(0.5)
-    x = adb('shell', f'timeout {seconds} tcpdump -nxi any udp and dst host 172.17.0.1 and dst port 47474 2>/dev/null')
+    x = adb('shell', f'timeout {seconds} tcpdump -nxi any udp and src port 47474 and not dst net 10.0.2.0/24 and not dst host 10.255.255.255 2>/dev/null')
     found = []
     for block in re.split(r'\n(?=\d\d:)', x):
         d = bytes.fromhex(''.join(re.findall(r'(?m)^\s+0x[0-9a-f]+:\s+(.*)$', block)).replace(' ', ''))[28:]
@@ -86,9 +86,6 @@ try:
     check(wait('Testgerät'), 'Geraet gefunden')
     show('Verbunden')
     adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', 'smoke/funk.png')
-    for c in ('timeout 3 tcpdump -ni any udp and port 47474 2>&1 | head -25', 'timeout 3 tcpdump -c 2 -nxi any udp and dst port 47474 2>&1',
-              'dumpsys media.audio_flinger | grep -iA12 "input thread"', 'logcat -d | grep -iE "AudioRecord|AudioFlinger|audio_hw|AudioPolicy" | tail -15'):
-        print('LOG $', c + '\nLOG ' + '\nLOG '.join(adb('shell', c).splitlines()), flush=True)
     b = count(1, 3)
     check(len(b) >= 2, 'Eigene Kennung: ' + (b[0][2].decode() if b else '-'))
     a = count(2, 4)
