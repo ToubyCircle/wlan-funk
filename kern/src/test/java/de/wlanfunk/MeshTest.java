@@ -22,6 +22,7 @@ public class MeshTest {
     private final List<Mesh> net = new ArrayList<>();
     private final Set<String> reach = new HashSet<>(), bluetooth = new HashSet<>();
     private final Map<String, Mesh.Link> links = new HashMap<>();
+    private final Set<String> pairs = new HashSet<>();
     private final Deque<Runnable> air = new ArrayDeque<>();
     private final Random random = new Random(1);
     private long now;
@@ -33,6 +34,7 @@ public class MeshTest {
     private Mesh.Link link(int from, int to) {
         return links.computeIfAbsent(from + ">" + to, k -> new Mesh.Link() {
             @Override public boolean slow() { return bluetooth.contains(pair(from, to)); }
+            @Override public boolean companion() { return pairs.contains(pair(from, to)); }
             @Override public void send(byte[] d) {
                 if (!reach.contains(pair(from, to)) || random.nextDouble() < loss) return;
                 sent++;
@@ -318,5 +320,66 @@ public class MeshTest {
         assertEquals("Jörg", n.name);
         assertEquals(7, n.author);
         assertEquals(m, n);
+    }
+
+    // ---- Uhr und Handy: 0 = anderes Handy, 1 = eigenes Handy, 2 = eigene Uhr ----
+
+    private void buildWatch(String... reachable) {
+        bluetooth.add("1-2");
+        pairs.add("1-2");
+        build(3, reachable);
+    }
+
+    @Test public void watchHearsOthersThroughPhone() {
+        buildWatch("0-1", "1-2");
+        assertTrue(talk(300)[2] > 280);
+        assertTrue(net.get(2).hearing());
+        assertTrue(net.get(2).paired());
+        assertTrue(!net.get(0).paired());
+    }
+
+    @Test public void watchContinuesWithoutPhone() {
+        buildWatch("0-1", "1-2", "0-2");
+        reach.remove("0-1");
+        reach.remove("1-2");
+        seconds(8);
+        assertTrue(!net.get(2).paired());
+        assertTrue(talk(200)[2] > 190);
+    }
+
+    @Test public void companionDoesNotSteerWifiDirectOrEcho() {
+        buildWatch("1-2");
+        assertEquals(null, net.get(1).isFirstOfSlowGroup());
+        assertTrue(!net.get(1).hasAnyFastLink());
+        assertEquals(0, net.get(1).onOtherChannels());
+        net.get(2).sound(new byte[Adpcm.SIZE]);
+        deliver();
+        assertTrue(net.get(1).busy(1));
+        assertTrue(!net.get(1).hearing());
+    }
+
+    @Test public void onlyOneOfWatchAndPhoneHasSound() {
+        Turn phone = new Turn(false), watch = new Turn(true);
+        assertTrue(watch.hear(phone.number(), phone.mine())); // frische Uhr uebernimmt
+        phone.hear(watch.number(), watch.mine());
+        assertTrue(watch.mine() && !phone.mine());
+        phone.claim();
+        watch.hear(phone.number(), phone.mine());
+        assertTrue(phone.mine() && !watch.mine());
+        for (int i = 0; i < 5; i++) { // regelmaessige Gruesse aendern nichts
+            phone.hear(watch.number(), watch.mine());
+            watch.hear(phone.number(), phone.mine());
+        }
+        assertTrue(phone.mine() && !watch.mine());
+        phone.claim(); // beide zugleich
+        watch.claim();
+        int n = phone.number();
+        boolean m = phone.mine();
+        phone.hear(watch.number(), watch.mine());
+        watch.hear(n, m);
+        assertTrue(watch.mine() && !phone.mine());
+        Turn restarted = new Turn(false); // Handy-App neu gestartet
+        restarted.hear(watch.number(), watch.mine());
+        assertTrue(!restarted.mine());
     }
 }

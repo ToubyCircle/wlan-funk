@@ -34,8 +34,17 @@ Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es
 
 Auf Tablets, aufgeklappten Foldables und im Querformat steht die Bedienung links und der Chat rechts.
 
+## Uhr (Wear OS 3 oder neuer)
+
+`wlan-funk-uhr.apk` macht die Uhr zu einem eigenen Teilnehmer mit Sprechen, Kanälen und Chat.
+
+- **Mit Handy:** Die Uhr funkt über das gekoppelte Handy, auf dem der Funk eingeschaltet sein muss.
+- **Ohne Handy:** Nach 10 Sekunden schaltet die Uhr ihr WLAN ein und funkt dort selbst.
+- Mikrofon und Ton hat immer nur eines von beiden. Die Uhr übernimmt beim Einschalten; ein Tipp auf die große Taste holt den Ton zurück.
+
 ## Technik
 
+- Module: `kern` (Funk, Chat, Mesh), `app` (Handy, Tablet, Auto), `wear` (Uhr). `app` und `wear` brauchen dieselbe Kennung und denselben Schlüssel.
 - Funk: UDP-Port 47474 und Google Nearby (P2P_CLUSTER), 16 kHz ADPCM in 20-ms-Paketen, Fluten mit Duplikaterkennung (`Mesh.java`)
 - Chat: Geräte vergleichen Prüfsummen je Kanal in ihrer Kennung und holen fehlende Nachrichten nach (`Chat.java`)
 - WLANs mit Client-Isolation (oft Gäste-WLANs) blockieren den Weg über WLAN.

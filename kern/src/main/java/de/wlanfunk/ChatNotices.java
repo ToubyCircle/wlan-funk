@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
 
+import de.wlanfunk.kern.R;
+
 import java.util.List;
 
 /** Benachrichtigungen ueber neue Nachrichten, eine je Kanal. Android Auto liest sie vor und nimmt Antworten entgegen. */
@@ -41,8 +43,7 @@ final class ChatNotices {
                 .addRemoteInput(new RemoteInput.Builder(ReplyService.TEXT).setLabel("Antwort an Kanal " + channel).build()).build();
         Action read = new Action.Builder(R.drawable.ic_stat, "Gelesen", service(c, ReplyService.READ, channel, PendingIntent.FLAG_IMMUTABLE))
                 .setSemanticAction(Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build();
-        PendingIntent open = PendingIntent.getActivity(c, channel, new Intent(c, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.CHANNEL, channel),
+        PendingIntent open = PendingIntent.getActivity(c, channel, RadioService.open(c).putExtra(RadioService.CHANNEL, channel),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         nm.notify(FIRST_ID + channel, new NotificationCompat.Builder(c, GROUP).setSmallIcon(R.drawable.ic_stat).setStyle(style)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -61,7 +62,7 @@ final class ChatNotices {
 
     private static PendingIntent service(Context c, String action, int channel, int mutability) {
         return PendingIntent.getService(c, channel, new Intent(c, ReplyService.class).setAction(action)
-                .putExtra(MainActivity.CHANNEL, channel), PendingIntent.FLAG_UPDATE_CURRENT | mutability);
+                .putExtra(RadioService.CHANNEL, channel), PendingIntent.FLAG_UPDATE_CURRENT | mutability);
     }
 
     static void cancel(Context c, int channel) { NotificationManagerCompat.from(c).cancel(FIRST_ID + channel); }

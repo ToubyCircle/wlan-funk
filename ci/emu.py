@@ -4,7 +4,8 @@ import html, re, subprocess, time
 APP = 'de.wlanfunk'
 
 class Device:
-    def __init__(self, serial): self.serial = serial
+    def __init__(self, serial, apk='wlan-funk.apk', activity='.MainActivity'):
+        self.serial, self.apk, self.activity = serial, apk, activity
 
     def adb(self, *args, timeout=60):
         try:
@@ -15,13 +16,13 @@ class Device:
     def shell(self, *args): return self.adb('shell', *args)
 
     def install(self):
-        print(self.serial, self.adb('install', '-g', 'wlan-funk.apk', timeout=180).strip())  # -g erteilt alle Berechtigungen
+        print(self.serial, self.adb('install', '-g', self.apk, timeout=180).strip())  # -g erteilt alle Berechtigungen
         self.shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
         self.shell('cmd', 'location', 'set-location-enabled', 'true')
         self.shell('svc', 'bluetooth', 'enable')
         self.adb('logcat', '-c')
 
-    def start(self): self.shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+    def start(self): self.shell('am', 'start', '-W', '-n', APP + '/' + self.activity)
 
     def screen(self):
         """Sichtbare Texte mit ihrer Lage."""

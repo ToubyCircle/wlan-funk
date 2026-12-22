@@ -8,17 +8,23 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
+import de.wlanfunk.kern.R;
+
 import java.util.Random;
 
 /** Haelt Funk und Chat am Laufen, auch bei ausgeschaltetem Display. */
 public final class RadioService extends Service {
+    static final String CHANNEL = "channel";
     static volatile Radio radio;
+    /** Ist die App gerade offen? */
+    static volatile boolean visible;
 
     static void start(Context c) { c.startForegroundService(new Intent(c, RadioService.class)); }
 
@@ -54,9 +60,17 @@ public final class RadioService extends Service {
         return p.getInt("author", 0);
     }
 
+    /** Die Uhr uebernimmt die Kennung des Handys. */
+    static void setAuthor(Context c, int author) { prefs(c).edit().putInt("author", author).apply(); }
+
+    /** Oeffnet die App, auf dem Handy wie auf der Uhr. */
+    static Intent open(Context c) {
+        Intent i = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        return (i == null ? new Intent() : i).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+
     @Override public void onCreate() {
         super.onCreate();
-        deleteFile("server.p12"); // Rest des frueheren Browser-Servers
         showNotice();
         Radio r = new Radio(this, channel(this), author());
         r.setSensitivity(sensitivity(this));
@@ -74,7 +88,9 @@ public final class RadioService extends Service {
     private void announce(Radio r, int channel) {
         if (r != radio) return;
         // In der offenen App zeigen es die Kacheln; eine Einblendung wuerde sie verdecken. Im Auto wird trotzdem vorgelesen
-        if (MainActivity.visible && !ChatNotices.inCar(this)) return;
+        if (visible && !ChatNotices.inCar(this)) return;
+        // Auf der Uhr erscheint schon die Benachrichtigung des Handys
+        if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH) && r.mesh.paired()) return;
         ChatNotices.show(this, r.mesh, channel, r.mesh.chat.unread(channel), false);
     }
 
@@ -82,9 +98,7 @@ public final class RadioService extends Service {
     private void showNotice() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("funk", "Laufender Funk", NotificationManager.IMPORTANCE_LOW));
-        nm.deleteNotificationChannel("server"); // hiess bis Version 6 so
-        PendingIntent tap = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent tap = PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "funk").setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Funk ist an").setContentText("Antippen zum Stummschalten oder Ausschalten")
                 .setContentIntent(tap).setOngoing(true).build();

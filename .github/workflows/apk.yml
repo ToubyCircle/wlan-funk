@@ -15,20 +15,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - run: gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
-      - run: cat app/build/reports/lint-results-release.txt
+      - run: cat */build/reports/lint-results-release.txt
         if: always()
-      - run: mv app/build/outputs/apk/release/app-release.apk wlan-funk.apk
+      - run: |
+          mv app/build/outputs/apk/release/app-release.apk wlan-funk.apk
+          mv wear/build/outputs/apk/release/wear-release.apk wlan-funk-uhr.apk
       - uses: actions/upload-artifact@v4
-        with: { name: apk, path: wlan-funk.apk }
+        with: { name: apk, path: 'wlan-funk*.apk' }
 
-  # einzeltest: alle Funktionen gegen ein simuliertes Geraet; zweiertest: zwei echte Exemplare der App
+  # einzeltest: alle Funktionen gegen ein simuliertes Geraet; zweiertest: zwei echte Exemplare der App; uhrtest: virtuelle Uhr
   emulator:
     needs: bauen
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { test: [einzeltest, zweiertest] }
+      matrix:
+        include:
+          - { test: einzeltest, target: google_apis }
+          - { test: zweiertest, target: google_apis }
+          - { test: uhrtest, target: android-wear, profile: wearos_small_round }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -39,7 +45,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, script: 'python3 -u ci/${{ matrix.test }}.py' }
+        with: { api-level: 34, target: '${{ matrix.target }}', profile: '${{ matrix.profile }}', arch: x86_64, script: 'python3 -u ci/${{ matrix.test }}.py' }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'bilder-${{ matrix.test }}', path: 'bild-*.png', if-no-files-found: ignore }
@@ -55,4 +61,4 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           v="$(sed -n 's/^app.major=//p' gradle.properties).${{ github.run_number }}"
-          gh release create "v$v" wlan-funk.apk --target "$GITHUB_SHA" --title "WLAN-Funk $v" --notes "wlan-funk.apk herunterladen und installieren."
+          gh release create "v$v" wlan-funk.apk wlan-funk-uhr.apk --target "$GITHUB_SHA" --title "WLAN-Funk $v" --notes "wlan-funk.apk ist für Handy, Tablet und Auto, wlan-funk-uhr.apk für Uhren mit Wear OS 3 oder neuer."

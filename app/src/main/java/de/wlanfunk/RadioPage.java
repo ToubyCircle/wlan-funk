@@ -58,7 +58,7 @@ final class RadioPage {
                 top.addView(row);
             }
             int channel = i + 1;
-            tiles[i] = new ChannelTile(a, channel);
+            tiles[i] = new ChannelTile(a, channel, false);
             tiles[i].setOnClickListener(v -> {
                 RadioService.setChannel(activity, channel);
                 update();
@@ -87,6 +87,7 @@ final class RadioPage {
         main.setOnClickListener(v -> {
             Radio r = RadioService.radio;
             if (r == null) activity.startRadio();
+            else if (r.resting()) r.claim();
             else r.setMuted(!r.isMuted());
             update();
         });
@@ -198,7 +199,7 @@ final class RadioPage {
         int channel = RadioService.channel(activity);
         for (Radio.Contact c : list)
             b.append(b.length() == 0 ? "" : "\n").append(c.talking ? "🟢 " : "• ").append(c.name)
-                    .append(" – Kanal ").append(c.channel).append(c.channel == channel ? " (deiner)" : "")
+                    .append(c.companion ? " (deine Uhr)" : "").append(" – Kanal ").append(c.channel).append(c.channel == channel ? " (deiner)" : "")
                     .append(c.talking ? ", spricht" : "")
                     .append(c.bluetooth ? ", Bluetooth" : c.relays == 0 ? ", direkt" : ", über " + c.relays + " Relais");
         return b.toString();
@@ -264,12 +265,15 @@ final class RadioPage {
             return;
         }
         boolean sending = r.sending();
-        if (r.isMuted()) Ui.paint(main, Ui.RED, Ui.RED);
+        boolean resting = r.resting();
+        if (resting) Ui.paint(main, Ui.PANEL, Ui.AMBER);
+        else if (r.isMuted()) Ui.paint(main, Ui.RED, Ui.RED);
         else if (sending) Ui.paint(main, Ui.GREEN, Ui.GREEN);
         else Ui.paint(main, Ui.PANEL, Ui.GREEN);
         main.setTextColor(sending ? Ui.DARK : Ui.TEXT);
-        Ui.set(main, r.isMuted() ? "Du bist stumm" : sending ? "Du sendest" : "Sprich einfach los");
-        main.setContentDescription(r.isMuted() ? "Du bist stumm, zum Einschalten antippen"
+        Ui.set(main, resting ? "Ton läuft über die Uhr" : r.isMuted() ? "Du bist stumm" : sending ? "Du sendest" : "Sprich einfach los");
+        main.setContentDescription(resting ? "Mikrofon und Ton laufen über die Uhr, antippen, um sie auf das Handy zu holen"
+                : r.isMuted() ? "Du bist stumm, zum Einschalten antippen"
                 : "Mikrofon ist an und sendet, sobald du sprichst. Zum Stummschalten antippen");
 
         List<Radio.Contact> list = r.contacts();

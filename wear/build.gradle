@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'de.wlanfunk.uhr'
+    compileSdk 35
+    defaultConfig {
+        // Kennung und Schluessel muessen zur Handy-App passen, sonst duerfen beide nicht miteinander reden
+        applicationId 'de.wlanfunk'
+        minSdk 30
+        targetSdk 34
+        versionCode build
+        versionName "${project.property('app.major')}.${build}"
+    }
+    signingConfigs {
+        debug {
+            storeFile file('../app/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    lint {
+        textReport true
+        disable 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation project(':kern')
+    implementation 'androidx.wear:wear-input:1.1.0' // Nachrichten diktieren oder tippen
+}

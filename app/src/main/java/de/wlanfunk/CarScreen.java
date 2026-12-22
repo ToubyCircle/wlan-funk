@@ -58,9 +58,12 @@ final class CarScreen extends Screen {
             radio.addItem(new Row.Builder().setTitle("Senden").addText(CarText.sending(r))
                     .setToggle(new Toggle.Builder(on -> {
                         Radio now = RadioService.radio;
-                        if (now != null) now.setMuted(!on);
+                        if (now != null) {
+                            now.setMuted(!on);
+                            if (on) now.claim();
+                        }
                         invalidate();
-                    }).setChecked(!r.isMuted()).build()).build());
+                    }).setChecked(!r.isMuted() && !r.resting()).build()).build());
             radio.addItem(new Row.Builder().setTitle("Hören")
                     .addText(r.isSilent() ? "Aus – angezeigt wird trotzdem, wer sendet" : "An")
                     .setToggle(new Toggle.Builder(on -> {

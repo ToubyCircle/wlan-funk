@@ -14,7 +14,7 @@ public final class ReplyService extends Service {
     static final String REPLY = "de.wlanfunk.REPLY", READ = "de.wlanfunk.READ", TEXT = "text";
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null) handle(intent, intent.getIntExtra(MainActivity.CHANNEL, 0));
+        if (intent != null) handle(intent, intent.getIntExtra(RadioService.CHANNEL, 0));
         stopSelf(startId);
         return START_NOT_STICKY;
     }

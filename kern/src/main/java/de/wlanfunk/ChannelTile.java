@@ -13,8 +13,12 @@ final class ChannelTile extends LinearLayout {
     private final int channel;
     private final TextView number, label;
 
-    ChannelTile(Context c, int channel) {
+    private final boolean small;
+
+    /** small: fuer die Uhr, mit kurzen Texten. */
+    ChannelTile(Context c, int channel, boolean small) {
         super(c);
+        this.small = small;
         this.channel = channel;
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
@@ -35,7 +39,7 @@ final class ChannelTile extends LinearLayout {
         Ui.paint(this, busy ? Ui.GREEN : Ui.PANEL, selected ? Ui.AMBER : busy ? Ui.GREEN : Ui.PANEL);
         Ui.set(number, channel + (messages > 0 ? " •" : ""));
         number.setTextColor(busy ? Ui.DARK : unread > 0 ? Ui.AMBER : Ui.TEXT);
-        Ui.set(label, busy ? "sendet" : unread > 0 ? unread + " neu" : messages > 0 ? messages + " Nachr." : "");
+        Ui.set(label, busy ? "sendet" : unread > 0 ? unread + " neu" : messages > 0 && !small ? messages + " Nachr." : "");
         Ui.show(label, label.length() > 0); // ohne Text steht die Zahl genau in der Mitte
         label.setTextColor(busy ? Ui.DARK : unread > 0 ? Ui.AMBER : Ui.MUTED);
         String d = "Kanal " + channel + (selected ? ", gewählt" : "") + (busy ? ", es wird gesendet" : "")

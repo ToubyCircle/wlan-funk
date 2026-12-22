@@ -2,6 +2,7 @@ package de.wlanfunk;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
@@ -54,9 +55,10 @@ final class Radio {
     /** Stand eines anderen Geraets fuer die Anzeige. */
     static final class Contact {
         final String name;
-        final boolean talking, bluetooth;
+        final boolean talking, bluetooth, companion;
         final int relays, channel;
-        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel) {
+        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel, boolean companion) {
+            this.companion = companion;
             this.name = name;
             this.channel = channel;
             this.talking = talking;
@@ -102,7 +104,9 @@ final class Radio {
     private final ExecutorService outbox = Executors.newSingleThreadExecutor(); // Senden ist im UI-Thread verboten
     private final List<Thread> threads = new ArrayList<>();
 
-    private volatile boolean running, muted, micFailed, sending, silent;
+    private final boolean watch;
+    private final Turn turn;
+    private volatile boolean running, muted, micFailed, sending, silent, paused;
     private final VoiceGate gate = new VoiceGate();
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
@@ -112,6 +116,8 @@ final class Radio {
             .setAudioAttributes(voice).build();
     private volatile NearbyLinks nearby;
     private volatile Direct direct;
+    private volatile PairLinks pair;
+    private volatile int author;
     private volatile Network wifi;
     private volatile String wifiName = "";
     private volatile List<Subnet> subnets = Collections.emptyList();
@@ -135,8 +141,15 @@ final class Radio {
         }
     };
 
+    /** Haelt auf der Uhr das WLAN an, solange das Handy nicht da ist. */
+    private ConnectivityManager.NetworkCallback wifiRequest;
+    private long lonely;
+
     Radio(Context c, int channel, int author) {
         context = c;
+        this.author = author;
+        watch = c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH);
+        turn = new Turn(watch);
         String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
         mesh = new Mesh(new Random().nextInt(), author, n == null || n.trim().isEmpty() ? Build.MODEL : n.trim(), channel,
                 SystemClock::elapsedRealtime);
@@ -150,8 +163,9 @@ final class Radio {
 
     void start() {
         running = true;
+        lonely = SystemClock.elapsedRealtime();
         multicastLock.acquire();
-        wifiLock.acquire();
+        if (!watch) wifiLock.acquire();
         wakeLock.acquire();
         connectivity.registerNetworkCallback(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -172,7 +186,7 @@ final class Radio {
         threads.clear();
         audio.abandonAudioFocusRequest(focus);
         multicastLock.release();
-        wifiLock.release();
+        if (!watch) wifiLock.release(); // auf der Uhr macht das die Suche beim Beenden
         wakeLock.release();
     }
 
@@ -200,6 +214,8 @@ final class Radio {
     /** Startet alle Wege ohne WLAN; nur im UI-Thread aufrufen. Auch nach neu erteilten Berechtigungen. */
     void openLinks() {
         closeLinks();
+        pair = new PairLinks(context, this, watch);
+        if (watch) return; // die Uhr erreicht andere ueber das Handy oder im WLAN
         nearby = new NearbyLinks(context, mesh);
         if (Direct.supported(context)) direct = new Direct(context, mesh);
     }
@@ -207,9 +223,74 @@ final class Radio {
     private void closeLinks() {
         if (nearby != null) nearby.close();
         if (direct != null) direct.close();
+        if (pair != null) pair.close();
         nearby = null;
         direct = null;
+        pair = null;
     }
+
+    // ---- Zweitgeraet: Handy und Uhr derselben Person ----
+
+    /** Hat gerade das Zweitgeraet Mikrofon und Ton? Dann leitet dieses Geraet nur weiter. */
+    boolean resting() { return !turn.mine() && mesh.paired(); }
+
+    /** Holt Mikrofon und Ton auf dieses Geraet; nur im UI-Thread aufrufen. */
+    void claim() {
+        turn.claim();
+        if (pair != null) pair.greet();
+    }
+
+    byte[] greeting() {
+        return ByteBuffer.allocate(10).put((byte) 1).putInt(author).putInt(turn.number()).put((byte) (turn.mine() ? 1 : 0)).array();
+    }
+
+    /** Verarbeitet den Gruss des Zweitgeraets; true, wenn es gleich eine Antwort braucht. */
+    boolean greeted(byte[] data) {
+        if (data == null || data.length != 10 || data[0] != 1) return false;
+        ByteBuffer b = ByteBuffer.wrap(data, 1, 9);
+        int theirAuthor = b.getInt();
+        if (watch && theirAuthor != author) { // Nachrichten beider Geraete gelten als die eigenen
+            author = theirAuthor;
+            mesh.setAuthor(theirAuthor);
+            RadioService.setAuthor(context, theirAuthor);
+        }
+        return turn.hear(b.getInt(), b.get() != 0);
+    }
+
+    /** Wie die Uhr gerade verbunden ist. */
+    String way() {
+        PairLinks p = pair;
+        if (mesh.paired()) return "über Handy";
+        if (mesh.hasAnyFastLink()) return "im WLAN";
+        return p != null && p.otherIsOff() ? "Funk am Handy ist aus" : wifi != null ? "WLAN, sucht …" : "sucht …";
+    }
+
+    /** Nur Uhr: WLAN kostet viel Akku, deshalb erst nach 10 s ohne Handy einschalten. */
+    private void manageWifi() {
+        long now = SystemClock.elapsedRealtime();
+        if (mesh.paired()) lonely = now;
+        boolean want = now - lonely > 10_000;
+        if (want && wifiRequest == null) {
+            wifiRequest = new ConnectivityManager.NetworkCallback();
+            connectivity.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), wifiRequest);
+            wifiLock.acquire();
+        } else if (!want && wifiRequest != null) {
+            releaseWifi();
+        }
+    }
+
+    private void releaseWifi() {
+        if (wifiRequest == null) return;
+        connectivity.unregisterNetworkCallback(wifiRequest);
+        wifiRequest = null;
+        if (wifiLock.isHeld()) wifiLock.release();
+    }
+
+    /** Mikrofon kurz freigeben, etwa zum Diktieren einer Nachricht. */
+    void setPaused(boolean p) { paused = p; }
+
+    private boolean micOff() { return muted || paused || resting(); }
 
     /** Was der Nutzer noch einschalten muss, sonst null. */
     String hint() { return nearby == null ? null : nearby.hint(); }
@@ -224,14 +305,18 @@ final class Radio {
     boolean isSilent() { return silent; }
 
     /** Wird die eigene Stimme gerade gesendet? */
-    boolean sending() { return sending && !muted; }
+    boolean sending() { return sending && !micOff(); }
 
     boolean isMuted() { return muted; }
 
     boolean micFailed() { return micFailed; }
 
     /** Alle Geraete auf dem eigenen Kanal. */
-    List<Contact> contacts() { return describe(mesh.onChannel()); }
+    List<Contact> contacts() {
+        List<Contact> out = describe(mesh.onChannel());
+        out.removeIf(c -> c.companion); // das eigene Zweitgeraet ist kein Gespraechspartner
+        return out;
+    }
 
     /** Alle verbundenen Geraete, nach Kanal und Name sortiert. */
     List<Contact> everyone() { return describe(mesh.all()); }
@@ -240,7 +325,7 @@ final class Radio {
         List<Contact> out = new ArrayList<>();
         for (Mesh.Node n : nodes) {
             int relays = mesh.relays(n);
-            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel));
+            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel, n.companion));
         }
         out.sort((a, b) -> a.channel != b.channel ? a.channel - b.channel : a.name.compareTo(b.name));
         return out;
@@ -294,11 +379,14 @@ final class Radio {
         for (Subnet s : subnets) out.add(udpLink(s.broadcast));
         NearbyLinks n = nearby;
         if (n != null) out.addAll(n.links());
+        PairLinks p = pair;
+        if (p != null) out.addAll(p.links());
         return out;
     }
 
     private void beaconLoop() {
         for (int round = 0; running; round++) {
+            if (watch) manageWifi();
             scanInterfaces();
             List<Mesh.Link> to = announceLinks();
             // Manche Router verschlucken Rundrufe: dann jede Adresse des Netzes einzeln ansprechen
@@ -307,6 +395,7 @@ final class Radio {
             pause(1000);
         }
         mesh.bye(announceLinks());
+        releaseWifi();
         closeSocket(wifiSocket);
         closeSocket(localSocket);
     }
@@ -334,6 +423,9 @@ final class Radio {
                 .append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
                 .append("\nGeräte: ").append(mesh.onChannel().size()).append(" auf Kanal, ")
                 .append(mesh.onOtherChannels()).append(" andere\n\n");
+        PairLinks p = pair;
+        if (p != null) b.append(p.diagnosis()).append('\n');
+        if (watch) return b.toString();
         NearbyLinks n = nearby;
         String[] missing = Permissions.missing(context, Permissions.mesh());
         b.append("Wi-Fi Direct: ").append(direct == null ? "nicht unterstützt" : direct.diagnosis()).append('\n');
@@ -390,7 +482,7 @@ final class Radio {
     private void micLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         while (running) {
-            if (muted) {
+            if (micOff()) {
                 micFailed = false;
                 sending = false;
                 pause(50);
@@ -429,7 +521,7 @@ final class Radio {
             Adpcm coder = new Adpcm();
             // Die letzten 0,2 s vor dem Erkennen mitsenden, sonst fehlt der Anfang des ersten Wortes
             ArrayDeque<byte[]> before = new ArrayDeque<>();
-            while (running && !muted) {
+            while (running && !micOff()) {
                 for (int got = 0; got < frame.length; ) {
                     int n = rec.read(frame, got, frame.length - got);
                     if (n <= 0) throw new IllegalStateException("Lesefehler " + n);
@@ -486,12 +578,12 @@ final class Radio {
                 boolean any = false;
                 for (Mesh.Node n : mesh.onChannel()) {
                     short[] f = n.jitter.poll();
-                    if (f == null) continue;
+                    if (f == null || n.companion) continue;
                     any = true;
                     for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
                 long now = SystemClock.elapsedRealtime();
-                if (silent) any = false; // Abschnitte trotzdem abholen, sonst stauen sie sich
+                if (silent || resting()) any = false; // Abschnitte trotzdem abholen, sonst stauen sie sich
                 if (any) quiet = now;
                 if (any && !open) {
                     audio.requestAudioFocus(focus);

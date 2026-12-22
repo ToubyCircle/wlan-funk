@@ -9,6 +9,7 @@ final class CarText {
     private CarText() {}
 
     static String sending(Radio r) {
+        if (r.resting()) return "Ton läuft über die Uhr";
         return r.isMuted() ? "Aus – du bist stumm" : r.sending() ? "Du sendest" : "An – sendet, sobald du sprichst";
     }
 

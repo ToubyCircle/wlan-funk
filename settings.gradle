@@ -1,4 +1,6 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = 'wlan-funk'
-include ':app'
+include ':kern' // Funk, Chat und Mesh, gemeinsam fuer beide Apps
+include ':app'  // Handy, Tablet und Auto
+include ':wear' // Uhr

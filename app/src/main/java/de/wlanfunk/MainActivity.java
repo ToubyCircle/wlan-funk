@@ -16,8 +16,6 @@ import java.util.List;
 
 /** Zeigt die Oberflaeche und fragt die Berechtigungen ab. */
 public final class MainActivity extends Activity {
-    static final String CHANNEL = "channel";
-    static volatile boolean visible;
     private static final int ASK_RADIO = 1, ASK_MESH = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -46,7 +44,7 @@ public final class MainActivity extends Activity {
 
     /** Beim Antippen einer Benachrichtigung zu ihrem Kanal wechseln. */
     private void openChannel(Intent intent) {
-        int channel = intent.getIntExtra(CHANNEL, 0);
+        int channel = intent.getIntExtra(RadioService.CHANNEL, 0);
         if (channel >= 1 && channel <= Chat.CHANNELS) RadioService.setChannel(this, channel);
     }
 
@@ -60,7 +58,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        visible = true;
+        RadioService.visible = true;
         handler.post(refresh);
         // In den Einstellungen nachtraeglich erlaubt
         boolean allowed = has(Permissions.mesh());
@@ -70,7 +68,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         handler.removeCallbacksAndMessages(null);
-        visible = false;
+        RadioService.visible = false;
         super.onStop();
     }
 

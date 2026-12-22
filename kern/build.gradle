@@ -1,0 +1,22 @@
+plugins { id 'com.android.library' }
+
+android {
+    namespace 'de.wlanfunk.kern'
+    compileSdk 35
+    defaultConfig { minSdk 26 }
+    lint {
+        textReport true
+        disable 'SetTextI18n', 'GradleDependency', 'AndroidGradlePluginVersion'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1' // Benachrichtigungen, auch fuer Android Auto
+    implementation 'com.google.android.gms:play-services-nearby:19.3.0' // Verbindungen ohne WLAN
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0' // Verbindung zwischen Handy und Uhr
+    testImplementation 'junit:junit:4.13.2'
+}

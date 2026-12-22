@@ -25,6 +25,8 @@ final class Mesh {
     interface Link {
         void send(byte[] data);
         boolean slow();
+        /** Fuehrt zum Zweitgeraet derselben Person (Uhr oder Handy)? */
+        default boolean companion() { return false; }
     }
 
     private static final int MAX_NODES = 32, CHAT_BYTES = 6000;
@@ -36,6 +38,7 @@ final class Mesh {
         private final Window beacons = new Window(), sounds = new Window();
         volatile String name = "Gerät";
         volatile int channel;
+        volatile boolean companion;
         private volatile int relays;
         private volatile Set<Integer> neighbours = Collections.emptySet();
         private volatile Link fast, slow;
@@ -68,7 +71,7 @@ final class Mesh {
     final Chat chat = new Chat();
     /** Meldet fremde Nachrichten; true, wenn gerade geschrieben, false beim Nachholen des Verlaufs. */
     volatile BiConsumer<Chat.Message, Boolean> arrival;
-    private final int author;
+    private volatile int author;
     private final String name;
     private final LongSupplier clock;
     private final Map<Integer, Node> nodes = new ConcurrentHashMap<>();
@@ -114,9 +117,21 @@ final class Mesh {
 
     boolean busy(int c) { return clock.getAsLong() - talkedOn.get(c - 1) < TALK_HOLD; }
 
+    void setAuthor(int a) { author = a; }
+
     boolean own(Chat.Message m) { return m.author == author; }
 
-    int onOtherChannels() { return nodes.size() - onChannel().size(); }
+    int onOtherChannels() {
+        int count = 0;
+        for (Node n : nodes.values()) if (n.channel != channel && !n.companion) count++;
+        return count;
+    }
+
+    /** Ist das eigene Zweitgeraet (Uhr oder Handy) gerade direkt verbunden? */
+    boolean paired() {
+        for (Node n : nodes.values()) if (n.companion && link(n) != null) return true;
+        return false;
+    }
 
     boolean talking(Node n) { return clock.getAsLong() - n.talked < TALK_HOLD; }
 
@@ -131,13 +146,13 @@ final class Mesh {
     }
 
     boolean hasAnyFastLink() {
-        for (Node n : nodes.values()) if (hasFastLink(n.id)) return true;
+        for (Node n : nodes.values()) if (!n.companion && hasFastLink(n.id)) return true;
         return false;
     }
 
     /** Hat dieses Geraet unter allen direkt ueber WLAN verbundenen die kleinste Kennung? */
     boolean isFirstOfFastGroup() {
-        for (Node n : nodes.values()) if (hasFastLink(n.id) && n.id < id) return false;
+        for (Node n : nodes.values()) if (!n.companion && hasFastLink(n.id) && n.id < id) return false;
         return true;
     }
 
@@ -146,7 +161,7 @@ final class Mesh {
         Boolean first = null;
         for (Node n : nodes.values()) {
             Link l = link(n);
-            if (l != null && l.slow()) first = !Boolean.FALSE.equals(first) && id < n.id;
+            if (l != null && l.slow() && !n.companion) first = !Boolean.FALSE.equals(first) && id < n.id;
         }
         return first;
     }
@@ -251,6 +266,7 @@ final class Mesh {
             via.fastSeen = now;
         }
         via.seen = now;
+        if (from.companion()) via.companion = true;
         // Chat geht von Nachbar zu Nachbar; Doppelte erkennt der Nachrichtenspeicher
         if (p.type == Packet.CHAT) {
             Chat.Message m = Chat.Message.decode(p.payload);
@@ -274,7 +290,7 @@ final class Mesh {
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
             talkedOn.set(p.channel - 1, now);
-            if (p.channel == channel) heard = now;
+            if (p.channel == channel && !origin.companion) heard = now;
         }
         if (p.type == Packet.AUDIO && p.channel == channel) {
             origin.jitter.setSlow((p.flags & Packet.SLOW) != 0);

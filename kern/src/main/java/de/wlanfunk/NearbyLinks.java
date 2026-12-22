@@ -1,5 +1,6 @@
 package de.wlanfunk;
 
+import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.location.LocationManager;
@@ -25,7 +26,6 @@ import com.google.android.gms.nearby.connection.PayloadCallback;
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate;
 import com.google.android.gms.nearby.connection.Strategy;
 
-import java.io.ByteArrayOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -44,45 +44,30 @@ import java.util.concurrent.RejectedExecutionException;
  * Direkte Verbindungen ohne WLAN ueber Google Nearby (meist Bluetooth), verschluesselt.
  * Ein Handy haelt nur wenige davon gleichzeitig; weiter entfernte Geraete erreicht das Mesh ueber Relais.
  */
+@SuppressLint("MissingPermission") // fehlt eine, meldet Google einen Fehler, den die Diagnose zeigt
 final class NearbyLinks {
     private static final String SERVICE = "de.wlanfunk.mesh";
     private static final int WANTED = 3, LIMIT = 4;
-    private static final long BUNDLE_MS = 60;
 
-    private final class Link implements Mesh.Link {
+    private final class Link extends BundledLink {
         final String endpoint;
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         private final Set<Long> underway = new HashSet<>();
 
-        Link(String endpoint) { this.endpoint = endpoint; }
-
-        @Override public boolean slow() { return true; }
-
-        @Override public synchronized void send(byte[] data) {
-            if (buffer.size() > 8000) return; // Verbindung kommt nicht nach: lieber Luecken als wachsende Verzoegerung
-            buffer.write(data.length >> 8);
-            buffer.write(data.length);
-            buffer.write(data, 0, data.length);
+        Link(String endpoint) {
+            super(mesh);
+            this.endpoint = endpoint;
         }
 
         synchronized void flush() {
-            if (buffer.size() == 0 || underway.size() >= 6) return;
-            Payload p = Payload.fromBytes(buffer.toByteArray());
-            buffer.reset();
+            if (underway.size() >= 6) return;
+            byte[] b = take();
+            if (b == null) return;
+            Payload p = Payload.fromBytes(b);
             underway.add(p.getId());
             client.sendPayload(endpoint, p).addOnFailureListener(e -> done(p.getId()));
         }
 
         synchronized void done(long payload) { underway.remove(payload); }
-
-        void receive(byte[] b) {
-            for (int i = 0; i + 2 <= b.length; ) {
-                int n = (b[i] & 0xFF) << 8 | b[i + 1] & 0xFF;
-                if (i + 2 + n > b.length) return;
-                mesh.receive(b, i + 2, n, this);
-                i += 2 + n;
-            }
-        }
     }
 
     private static final class Found {
@@ -136,7 +121,7 @@ final class NearbyLinks {
 
     private void flush() {
         for (Link l : links.values()) l.flush();
-        handler.postDelayed(this::flush, BUNDLE_MS);
+        handler.postDelayed(this::flush, BundledLink.BUNDLE_MS);
     }
 
     /** Haelt Sichtbarkeit und Suche am Laufen und verbindet sich mit gefundenen Geraeten; wiederholt sich selbst. */
