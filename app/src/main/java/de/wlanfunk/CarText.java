@@ -10,6 +10,7 @@ final class CarText {
 
     static String sending(Radio r) {
         if (r.resting()) return "Ton läuft über die Uhr";
+        if (r.isMicLocked()) return "Nur Hören – App am Handy kurz öffnen, wenn du stehst";
         if (r.isPtt()) return r.talking() ? "Du sendest, höchstens 1 Minute" : "Sprechtaste – einschalten zum Sprechen";
         return r.isMuted() ? "Aus – du bist stumm" : r.sending() ? "Du sendest" : "An – sendet, sobald du sprichst";
     }

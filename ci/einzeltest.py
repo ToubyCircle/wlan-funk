@@ -56,16 +56,32 @@ def tone(seconds):
         sock.sendto(packet(2, spoken, b'\0\0\x30' + bytes([0x33, 0xBB] * 80), flags=1), ('127.0.0.1', 47475))
         time.sleep(0.02)
 
+def focus(): return 'de.wlanfunk' in phone.shell('dumpsys', 'audio').split('Audio Focus stack entries')[1].split('\n\n')[0]
+
+def call(): return 'MODE_IN_COMMUNICATION' in phone.shell('dumpsys', 'audio', '|', 'grep', '-iE', "'mMode|^ *Mode *[:=]|mode owner|Audio mode'")
+
+def telephone():
+    """Waehrend eines Telefonats darf der Funk nicht hineinreden."""
+    phone.adb('emu', 'gsm', 'call', '5551234'); time.sleep(6)
+    phone.shell('input', 'keyevent', 'KEYCODE_CALL'); time.sleep(4)
+    check('MODE_IN_CALL' in phone.shell('dumpsys', 'audio'), 'Telefonat laeuft')
+    t = threading.Thread(target=tone, args=(6,)); t.start(); time.sleep(3)
+    check(not focus(), 'Im Telefonat ist der Funk nicht zu hoeren'); t.join()
+    phone.adb('emu', 'gsm', 'cancel', '5551234'); time.sleep(4)
+    phone.shell('input', 'keyevent', 'KEYCODE_HOME'); time.sleep(1); phone.start()
+    t = threading.Thread(target=tone, args=(8,)); t.start(); time.sleep(3)
+    check(focus(), 'Nach dem Telefonat ist er wieder zu hoeren'); t.join()
+
 def talk_key():
     tap('Nur mit Sprechtaste'); check(phone.shows('Halten zum Sprechen'), 'Umschalten auf Sprechtaste')
     recording = lambda: bool(re.search(r'(?m)^.*(session|riid).*de\.wlanfunk', phone.shell('dumpsys', 'audio').split('RecordActivityMonitor')[-1].split('Events')[0]))
     check(not count(2, 3), 'Ohne Druecken wird nichts gesendet')
-    print('AUFNAHME ohne Druecken', recording())
+    check(not recording(), 'Ohne Druecken ist das Mikrofon aus')
     x1, y1, x2, y2 = next(b for t, b in phone.screen() if 'Halten zum' in t)
     x, y = str((x1 + x2) // 2), str((y1 + y2) // 2)
     t = threading.Thread(target=lambda: phone.shell('input', 'swipe', x, y, x, y, '9000')); t.start()
     time.sleep(1); n = rate(count(2, 4)); check(n > 40, f'Gehalten: sendet auch bei Stille ({n:.0f} Pakete/s)')
-    print('AUFNAHME gehalten', recording()); t.join(); time.sleep(1)
+    check(recording(), 'Gehalten ist es an'); t.join(); time.sleep(1)
     check(not count(2, 3) and phone.shows('Halten zum Sprechen'), 'Losgelassen: Senden endet')
     tap('Automatisch senden'); check(phone.shows('Sprich einfach los'), 'Zurueck auf Spracherkennung')
 
@@ -79,15 +95,13 @@ def radio():
     b = count(1, 7)
     check(len(b) >= 2 and len(b[0][2]) > 33, 'Eigene Kennung')
     check(not count(2, 4), 'Bei Stille wird nichts gesendet')
-    focus = lambda: 'de.wlanfunk' in phone.shell('dumpsys', 'audio').split('Audio Focus stack entries')[1].split('\n\n')[0]
-    check('IN_COMMUNICATION' not in phone.shell('dumpsys', 'audio').split('Audio Focus')[0][-3000:] and not focus(), 'Ohne Sprache kein Ton-Vorrang, Musik laeuft normal')
+    check(not call() and not focus(), 'Ohne Sprache kein Ton-Vorrang, Musik laeuft normal')
     t = threading.Thread(target=tone, args=(12,)); t.start()
     check(phone.shows('Testgerät spricht'), 'Empfangener Ton wird erkannt')
     check(focus(), 'Beim Empfang wird Musik leiser (Vorrang angefordert)')
-    call = lambda: 'MODE_IN_COMMUNICATION' in phone.shell('dumpsys', 'audio', '|', 'grep', '-iE', "'mMode|^ *Mode *[:=]|mode owner|Audio mode'")
-    print('MODUS', phone.shell('dumpsys', 'audio', '|', 'grep', '-i', 'mode').split('\n')[:12]); check(call(), 'Beim Empfang Telefoniemodus mit Echounterdrueckung'); t.join()
+    check(call(), 'Beim Empfang Telefoniemodus mit Echounterdrueckung'); t.join()
     time.sleep(3); check(not focus(), 'Danach Vorrang wieder abgegeben')
-    time.sleep(5); print('MODUS', phone.shell('dumpsys', 'audio', '|', 'grep', '-i', 'mode').split('\n')[:12]); check(not call(), 'Danach wieder normaler Modus, Musik ungestoert')
+    time.sleep(5); check(not call(), 'Danach wieder normaler Modus, Musik ungestoert')
     tap('Lautsprecher ist an'); check(phone.shows('Ton aus'), 'Lautsprecher stumm')
     t = threading.Thread(target=tone, args=(8,)); t.start()
     check(phone.shows('Testgerät spricht'), 'Stumm: Sprechen wird trotzdem angezeigt')
@@ -96,6 +110,7 @@ def radio():
     tap('Sprich einfach los'); check(phone.shows('Du bist stumm'), 'Stummschalten')
     tap('Du bist stumm'); check(phone.shows('Sprich einfach los'), 'Wieder an')
     talk_key()
+    telephone()
     t = threading.Thread(target=tone, args=(15,)); t.start()
     tap('Kanal 2'); check(phone.shows('Auf diesem Kanal ist sonst niemand') and not count(2, 3), 'Anderer Kanal ist getrennt')
     check(phone.shows('Kanal 1, es wird gesendet', 8), 'Kachel zeigt Sprache auf anderem Kanal')
@@ -185,11 +200,20 @@ def chat():
     notices()
     tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
 
+def background():
+    """Start ohne offene App, wie vom Autodisplay aus."""
+    phone.shell('input', 'keyevent', 'KEYCODE_HOME'); time.sleep(1)
+    phone.shell('am', 'force-stop', 'de.wlanfunk'); time.sleep(2)
+    print('START', phone.shell('am', 'start-foreground-service', '-n', 'de.wlanfunk/.RadioService').strip())
+    time.sleep(8); check('isForeground=true' in phone.shell('dumpsys', 'activity', 'services', 'de.wlanfunk/.RadioService'), 'Funk startet ohne offene App')
+    phone.start(); check(phone.shows('Sprich einfach los') and phone.shows('Hier: Testgerät'), 'Danach geoeffnete App hat Mikrofon und Funk')
+    tap('Funk ausschalten')
+
 phone.install()
 phone.start()
 phone.adb('root'); time.sleep(3); phone.adb('wait-for-device')  # tcpdump braucht root
 phone.adb('emu', 'redir', 'add', 'udp:47475:47474')
-for part in (radio, chat):
+for part in (radio, chat, background):
     try:
         part()
     except Exception as e:

@@ -112,7 +112,7 @@ final class Radio {
     private final VoiceGate gate = new VoiceGate();
     /** Lautsprecher gegen Mikrofon, und die eigene Stimme gegen das, was von anderen zurueckkommt. */
     private final EchoGuard speaker = new EchoGuard(true), returning = new EchoGuard(false);
-    private volatile boolean call, ptt;
+    private volatile boolean call, ptt, micLocked;
     private final TalkKey key = new TalkKey();
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
@@ -298,7 +298,12 @@ final class Radio {
     void setPaused(boolean p) { paused = p; }
 
     /** Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gedrueckt ist; sie ersetzt das Stummschalten. */
-    private boolean micOff() { return paused || resting() || (ptt ? !talking() : muted); }
+    private boolean micOff() { return micLocked || paused || resting() || (ptt ? !talking() : muted); }
+
+    /** Aus dem Hintergrund gestartet, etwa im Auto, erlaubt Android nur das Hoeren, bis die App einmal offen war. */
+    void setMicLocked(boolean l) { micLocked = l; }
+
+    boolean isMicLocked() { return micLocked; }
 
     /** Sprechtaste statt Spracherkennung? */
     void setPtt(boolean p) {
@@ -549,6 +554,7 @@ final class Radio {
             if (NoiseSuppressor.isAvailable()) noise = NoiseSuppressor.create(rec.getAudioSessionId());
             if (noise != null) noise.setEnabled(true);
             rec.startRecording();
+            gate.reset();
             short[] frame = new short[Adpcm.FRAME];
             Adpcm coder = new Adpcm();
             // Die letzten 0,2 s vor dem Erkennen mitsenden, sonst fehlt der Anfang des ersten Wortes
@@ -564,8 +570,7 @@ final class Radio {
                 byte[] encoded = coder.encode(frame);
                 double level = EchoGuard.level(frame);
                 boolean echo = speaker.isEcho(now, level);
-                boolean speech = echo ? gate.echo() : gate.open(level);
-                sending = ptt || speech; // wer die Taste drueckt, wird immer gesendet
+                sending = ptt || (echo ? gate.echo() : gate.open(level)); // wer die Taste drueckt, wird immer gesendet
                 if (echo) before.clear();
                 if (sending) returning.original(now, level);
                 if (sending) {
@@ -602,7 +607,8 @@ final class Radio {
         AudioTrack track = null;
         int[] mix = new int[Adpcm.FRAME];
         short[] out = new short[Adpcm.FRAME];
-        long quiet = 0;
+        long quiet = 0, checked = 0;
+        boolean telephoning = false;
         try {
             while (running) {
                 Arrays.fill(mix, 0);
@@ -615,7 +621,12 @@ final class Radio {
                 }
                 for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
                 long now = SystemClock.elapsedRealtime();
-                if (any && (silent || resting() || returning.isEcho(now, EchoGuard.level(out)))) {
+                if (any && now - checked > 500) {
+                    checked = now;
+                    int mode = audio.getMode();
+                    telephoning = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION && !call;
+                }
+                if (any && (silent || telephoning || resting() || returning.isEcho(now, EchoGuard.level(out)))) {
                     any = false;
                     Arrays.fill(out, (short) 0);
                 }
@@ -637,10 +648,8 @@ final class Radio {
                 if (n < 0) throw new IllegalStateException("Schreibfehler " + n);
             }
         } finally {
-            if (track != null) {
-                track.release();
-                audio.abandonAudioFocusRequest(focus);
-            }
+            if (track != null) track.release();
+            audio.abandonAudioFocusRequest(focus);
             endCall();
         }
     }
@@ -662,8 +671,8 @@ final class Radio {
         return track;
     }
 
-    /** Laeuft gerade der Telefoniemodus? Dann gilt die Gespraechslautstaerke. */
-    boolean inCall() { return call; }
+    /** Welche Lautstaerke die Tasten regeln: im Telefoniemodus gilt die Gespraechslautstaerke. */
+    int volumeStream() { return call ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC; }
 
     /** Im Telefoniemodus rechnet das Handy den eigenen Lautsprecher aus dem Mikrofon heraus. */
     private void beginCall() {

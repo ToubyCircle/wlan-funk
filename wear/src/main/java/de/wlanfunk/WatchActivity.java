@@ -42,7 +42,8 @@ public final class WatchActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             Radio r = RadioService.radio;
-            setVolumeControlStream(r != null && r.inCall() ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
+            setVolumeControlStream(r == null ? AudioManager.STREAM_MUSIC : r.volumeStream());
+            RadioService.unlockMic(WatchActivity.this);
             update();
             handler.postDelayed(this, 400);
         }
@@ -273,6 +274,12 @@ public final class WatchActivity extends Activity {
         Bundle b = data == null ? null : RemoteInput.getResultsFromIntent(data);
         CharSequence said = b == null ? null : b.getCharSequence(TEXT);
         if (said != null && said.toString().trim().length() > 0) r.write(RadioService.channel(this), said.toString().trim(), null);
+    }
+
+    /** Auch wenn das Diktat ohne Ergebnis endete, muss das Mikrofon danach wieder an sein. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (RadioService.radio != null) RadioService.radio.setPaused(false);
     }
 
     @Override protected void onNewIntent(Intent intent) {

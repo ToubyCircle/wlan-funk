@@ -11,6 +11,9 @@ final class VoiceGate {
 
     void setSensitivity(int s) { sensitivity = Math.max(LOW, Math.min(HIGH, s)); }
 
+    /** Beim Oeffnen des Mikrofons: der Nachlauf von frueher gilt nicht mehr. */
+    void reset() { hold = 0; }
+
     /** Abschnitt ist nur Echo: nichts daraus lernen, eine begonnene Durchsage laeuft schnell aus. */
     boolean echo() {
         hold = Math.max(0, hold - 4);

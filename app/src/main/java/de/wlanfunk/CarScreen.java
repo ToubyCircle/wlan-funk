@@ -65,7 +65,7 @@ final class CarScreen extends Screen {
                             else now.setMuted(!on);
                         }
                         invalidate();
-                    }).setChecked(!r.resting() && (r.isPtt() ? r.talking() : !r.isMuted())).build()).build());
+                    }).setChecked(!r.isMicLocked() && !r.resting() && (r.isPtt() ? r.talking() : !r.isMuted())).build()).build());
             radio.addItem(new Row.Builder().setTitle("Hören")
                     .addText(r.isSilent() ? "Aus – angezeigt wird trotzdem, wer sendet" : "An")
                     .setToggle(new Toggle.Builder(on -> {

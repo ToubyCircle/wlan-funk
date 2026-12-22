@@ -86,6 +86,15 @@ public class CarScreenTest {
         assertTrue(r.isMuted());
     }
 
+    @Test public void onlyListeningUntilTheAppWasOpen() {
+        Radio r = new Radio(car, 1, 42);
+        RadioService.radio = r;
+        r.setMicLocked(true);
+        assertTrue(rows().get(1).startsWith("Senden | Nur Hören") && rows().get(1).endsWith("[aus]"));
+        r.setMicLocked(false);
+        assertTrue(rows().get(1).endsWith("[an]"));
+    }
+
     @Test public void channelListFitsAndMarksCurrent() {
         RadioService.setChannel(car, 8);
         ListTemplate t = (ListTemplate) new CarChannels(car).onGetTemplate();

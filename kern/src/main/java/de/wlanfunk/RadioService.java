@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
 
 import de.wlanfunk.kern.R;
 
@@ -79,8 +80,9 @@ public final class RadioService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        showNotice();
+        boolean mic = showNotice();
         Radio r = new Radio(this, channel(this), author());
+        r.setMicLocked(!mic);
         r.setSensitivity(sensitivity(this));
         r.setSilent(silent(this));
         r.setPtt(ptt(this));
@@ -103,22 +105,43 @@ public final class RadioService extends Service {
         ChatNotices.show(this, r.mesh, channel, r.mesh.chat.unread(channel), false);
     }
 
-    /** Dauerhafte Benachrichtigung, die Android fuer Hintergrunddienste verlangt. */
-    private void showNotice() {
+    /** Dauerhafte Benachrichtigung, die Android fuer Hintergrunddienste verlangt; liefert, ob das Mikrofon erlaubt ist. */
+    private boolean showNotice() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("funk", "Laufender Funk", NotificationManager.IMPORTANCE_LOW));
         PendingIntent tap = PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "funk").setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Funk ist an").setContentText("Antippen zum Stummschalten oder Ausschalten")
                 .setContentIntent(tap).setOngoing(true).build();
-        int type = Build.VERSION.SDK_INT < 29 ? 0 : ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-        if (Build.VERSION.SDK_INT >= 30) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, type);
-        else startForeground(1, n);
+        if (Build.VERSION.SDK_INT < 29) {
+            startForeground(1, n);
+            return true;
+        }
+        int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+        if (Build.VERSION.SDK_INT == 29) {
+            startForeground(1, n, type);
+            return true;
+        }
+        // Android 11 bis 13 liefern aus dem Hintergrund nur Stille, ab 14 kommt ein Fehler
+        if (Build.VERSION.SDK_INT >= 34 || visible) {
+            try {
+                startForeground(1, n, type | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                return true;
+            } catch (SecurityException e) {
+                Log.i("wlanfunk", "Start ohne Mikrofon: " + e.getMessage());
+            }
+        }
+        startForeground(1, n, type);
+        return false;
     }
 
-    // Nach einem Abbruch nicht unbemerkt mit offenem Mikrofon neu starten
-    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
+    /** Holt das Mikrofon nach, sobald die App offen ist; tut sonst nichts. */
+    static void unlockMic(Context c) { if (radio != null && radio.isMicLocked()) start(c); }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (radio != null && radio.isMicLocked()) radio.setMicLocked(!showNotice());
+        return START_NOT_STICKY; // nach einem Abbruch nicht unbemerkt mit offenem Mikrofon neu starten
+    }
 
     @Override public void onDestroy() {
         Radio r = radio;
