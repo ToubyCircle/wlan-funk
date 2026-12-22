@@ -87,6 +87,24 @@ public class AudioTest {
         assertTrue(high.open(150));
     }
 
+    @Test public void talkKey() {
+        TalkKey k = new TalkKey();
+        assertFalse(k.down(0));
+        k.release(0); // Loslassen ohne Druecken darf das Mikrofon nicht oeffnen
+        assertFalse(k.down(0));
+        k.hold();
+        assertTrue(k.down(10_000_000));
+        k.release(1000);
+        assertTrue(k.down(1000 + TalkKey.TAIL - 1));
+        assertFalse(k.down(1000 + TalkKey.TAIL));
+        k.latch(5000);
+        assertTrue(k.down(5000 + TalkKey.LATCHED - 1));
+        assertFalse(k.down(5000 + TalkKey.LATCHED));
+        k.hold();
+        k.reset();
+        assertFalse(k.down(0));
+    }
+
     // ---- Echo: zwei Handys, deren Lautsprecher in das eigene Mikrofon zurueckstrahlen ----
 
     /** Ein Geraet mit Spracherkennung und Echoerkennung, wie in Radio verdrahtet. */

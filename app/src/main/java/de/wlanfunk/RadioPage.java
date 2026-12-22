@@ -22,6 +22,8 @@ final class RadioPage {
     private final MainActivity activity;
     final LinearLayout view;
     private final LinearLayout top, controls;
+    private final Button automatic, ptt;
+    private final TalkTouch touch;
     private boolean wide;
     private final TextView status, contacts, hint, intro;
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
@@ -79,19 +81,37 @@ final class RadioPage {
         chat = new ChatView(a);
         intro = Ui.text(a, 17, Ui.MUTED);
         intro.setGravity(Gravity.CENTER);
-        intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Gesendet wird nur, wenn du sprichst; Musik läuft nebenher weiter.");
+        intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Gesendet wird nur, wenn du sprichst oder die Sprechtaste hältst; Musik läuft nebenher weiter.");
 
         controls = new LinearLayout(a);
-        controls.setBaselineAligned(false); // sonst verschiebt das groessere Lautsprecher-Symbol die Tasten
+        controls.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout modes = new LinearLayout(a);
+        modes.setBaselineAligned(false);
+        automatic = Ui.button(a, "Automatisch", 15);
+        automatic.setOnClickListener(v -> setPtt(false));
+        modes.addView(automatic, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1));
+        ptt = Ui.button(a, "Sprechtaste", 15);
+        ptt.setOnClickListener(v -> setPtt(true));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
+        mp.leftMargin = Ui.dp(a, 8);
+        modes.addView(ptt, mp);
+        LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
+        above.bottomMargin = Ui.dp(a, 8);
+        controls.addView(modes, above);
+        LinearLayout buttons = new LinearLayout(a);
+        controls.addView(buttons);
+        buttons.setBaselineAligned(false); // sonst verschiebt das groessere Lautsprecher-Symbol die Tasten
         main = Ui.button(a, "", 18);
         main.setOnClickListener(v -> {
             Radio r = RadioService.radio;
             if (r == null) activity.startRadio();
             else if (r.resting()) r.claim();
+            else if (r.isPtt()) r.latch(!r.talking());
             else r.setMuted(!r.isMuted());
             update();
         });
-        controls.addView(main, new LinearLayout.LayoutParams(0, Ui.dp(a, 64), 1));
+        touch = new TalkTouch(main, this::update);
+        buttons.addView(main, new LinearLayout.LayoutParams(0, Ui.dp(a, 64), 1));
         speaker = Ui.button(a, "", 24);
         speaker.setOnClickListener(v -> {
             RadioService.setSilent(activity, !RadioService.silent(activity));
@@ -99,7 +119,7 @@ final class RadioPage {
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Ui.dp(a, 72), Ui.dp(a, 64));
         sp.leftMargin = Ui.dp(a, 8);
-        controls.addView(speaker, sp);
+        buttons.addView(speaker, sp);
         off = Ui.button(a, "Aus", 18);
         off.setContentDescription("Funk ausschalten");
         off.setOnClickListener(v -> {
@@ -108,7 +128,7 @@ final class RadioPage {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, 72), Ui.dp(a, 64));
         lp.leftMargin = Ui.dp(a, 8);
-        controls.addView(off, lp);
+        buttons.addView(off, lp);
         controls.setPadding(0, Ui.dp(a, 8), 0, 0);
         arrange();
 
@@ -160,13 +180,21 @@ final class RadioPage {
         view.addView(right, rp);
     }
 
+    private void setPtt(boolean p) {
+        RadioService.setPtt(activity, p);
+        update();
+    }
+
+    /** App nicht mehr zu sehen: eine gehaltene Sprechtaste gilt als losgelassen. */
+    void hidden() { touch.release(); }
+
     private void openMenu() {
         PopupMenu m = new PopupMenu(activity, more);
         if (RadioService.radio != null) m.getMenu().add("Alle Teilnehmer").setOnMenuItemClickListener(i -> {
             showEveryone();
             return true;
         });
-        m.getMenu().add("Empfindlichkeit der Spracherkennung").setOnMenuItemClickListener(i -> {
+        if (!RadioService.ptt(activity)) m.getMenu().add("Empfindlichkeit der Spracherkennung").setOnMenuItemClickListener(i -> {
             chooseSensitivity();
             return true;
         });
@@ -248,6 +276,13 @@ final class RadioPage {
             if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c).size());
             else tiles[i].update(c == channel, false, 0, 0);
         }
+        boolean byKey = RadioService.ptt(activity);
+        Ui.paint(automatic, Ui.PANEL, byKey ? Ui.PANEL : Ui.AMBER);
+        Ui.paint(ptt, Ui.PANEL, byKey ? Ui.AMBER : Ui.PANEL);
+        automatic.setTextColor(byKey ? Ui.MUTED : Ui.TEXT);
+        ptt.setTextColor(byKey ? Ui.TEXT : Ui.MUTED);
+        automatic.setContentDescription("Automatisch senden, sobald du sprichst" + (byKey ? "" : ", gewählt"));
+        ptt.setContentDescription("Nur mit Sprechtaste senden" + (byKey ? ", gewählt" : ""));
         boolean denied = on && Permissions.missing(activity, Permissions.mesh()).length > 0;
         Ui.show(allow, denied);
         String warning = !on ? null : r.micFailed() ? "Mikrofon nicht verfügbar. Nutzt es gerade eine andere App?"
@@ -271,9 +306,10 @@ final class RadioPage {
         else if (sending) Ui.paint(main, Ui.GREEN, Ui.GREEN);
         else Ui.paint(main, Ui.PANEL, Ui.GREEN);
         main.setTextColor(sending ? Ui.DARK : Ui.TEXT);
-        Ui.set(main, resting ? "Ton läuft über die Uhr" : r.isMuted() ? "Du bist stumm" : sending ? "Du sendest" : "Sprich einfach los");
+        Ui.set(main, resting ? "Ton läuft über die Uhr" : r.isMuted() ? "Du bist stumm" : sending ? "Du sendest" : byKey ? "Halten zum Sprechen" : "Sprich einfach los");
         main.setContentDescription(resting ? "Mikrofon und Ton laufen über die Uhr, antippen, um sie auf das Handy zu holen"
                 : r.isMuted() ? "Du bist stumm, zum Einschalten antippen"
+                : byKey ? (sending ? "Sprechtaste, du sendest" : "Sprechtaste, zum Sprechen halten")
                 : "Mikrofon ist an und sendet, sobald du sprichst. Zum Stummschalten antippen");
 
         List<Radio.Contact> list = r.contacts();

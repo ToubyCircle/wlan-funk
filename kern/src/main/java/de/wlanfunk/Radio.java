@@ -112,7 +112,8 @@ final class Radio {
     private final VoiceGate gate = new VoiceGate();
     /** Lautsprecher gegen Mikrofon, und die eigene Stimme gegen das, was von anderen zurueckkommt. */
     private final EchoGuard speaker = new EchoGuard(true), returning = new EchoGuard(false);
-    private volatile boolean call;
+    private volatile boolean call, ptt;
+    private final TalkKey key = new TalkKey();
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -296,7 +297,31 @@ final class Radio {
     /** Mikrofon kurz freigeben, etwa zum Diktieren einer Nachricht. */
     void setPaused(boolean p) { paused = p; }
 
-    private boolean micOff() { return muted || paused || resting(); }
+    /** Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gedrueckt ist; sie ersetzt das Stummschalten. */
+    private boolean micOff() { return paused || resting() || (ptt ? !talking() : muted); }
+
+    /** Sprechtaste statt Spracherkennung? */
+    void setPtt(boolean p) {
+        key.reset();
+        ptt = p;
+    }
+
+    boolean isPtt() { return ptt; }
+
+    /** Sprechtaste gedrueckt oder losgelassen. */
+    void talk(boolean down) {
+        if (down && ptt) key.hold();
+        else key.release(SystemClock.elapsedRealtime());
+    }
+
+    /** Zum Antippen statt Halten, etwa im Auto: endet beim naechsten Mal, spaetestens nach einer Minute. */
+    void latch(boolean on) {
+        if (on && ptt) key.latch(SystemClock.elapsedRealtime());
+        else talk(false);
+    }
+
+    /** Ist die Sprechtaste gedrueckt oder eingerastet? */
+    boolean talking() { return key.down(SystemClock.elapsedRealtime()); }
 
     /** Was der Nutzer noch einschalten muss, sonst null. */
     String hint() { return nearby == null ? null : nearby.hint(); }
@@ -313,7 +338,7 @@ final class Radio {
     /** Wird die eigene Stimme gerade gesendet? */
     boolean sending() { return sending && !micOff(); }
 
-    boolean isMuted() { return muted; }
+    boolean isMuted() { return muted && !ptt; }
 
     boolean micFailed() { return micFailed; }
 
@@ -492,7 +517,7 @@ final class Radio {
             if (micOff()) {
                 micFailed = false;
                 sending = false;
-                pause(50);
+                pause(ptt ? 10 : 50); // die Sprechtaste soll sofort wirken
                 continue;
             }
             try {
@@ -539,7 +564,8 @@ final class Radio {
                 byte[] encoded = coder.encode(frame);
                 double level = EchoGuard.level(frame);
                 boolean echo = speaker.isEcho(now, level);
-                sending = echo ? gate.echo() : gate.open(level);
+                boolean speech = echo ? gate.echo() : gate.open(level);
+                sending = ptt || speech; // wer die Taste drueckt, wird immer gesendet
                 if (echo) before.clear();
                 if (sending) returning.original(now, level);
                 if (sending) {

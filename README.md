@@ -10,6 +10,8 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 
 Mit 🔊/🔇 schaltest du den Lautsprecher stumm; wer gerade sendet, zeigen Kacheln und Namen trotzdem grün an. Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
+**Automatisch oder Sprechtaste (PTT):** Umschalten über den unteren Tasten, auf der Uhr mit „Senden: …“, im Auto oben rechts. Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gehalten wird. Im Auto wird sie angetippt statt gehalten und endet spätestens nach einer Minute. Jedes Gerät merkt sich seine Einstellung.
+
 **Gleichzeitig sprechen:** Geht wie am Telefon. Solange jemand zu hören ist, nutzt die App am Lautsprecher die Echounterdrückung des Handys; Reste erkennt sie selbst (`EchoGuard.java`).
 
 Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:

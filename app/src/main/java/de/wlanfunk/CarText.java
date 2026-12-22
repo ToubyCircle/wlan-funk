@@ -10,6 +10,7 @@ final class CarText {
 
     static String sending(Radio r) {
         if (r.resting()) return "Ton läuft über die Uhr";
+        if (r.isPtt()) return r.talking() ? "Du sendest, höchstens 1 Minute" : "Sprechtaste – einschalten zum Sprechen";
         return r.isMuted() ? "Aus – du bist stumm" : r.sending() ? "Du sendest" : "An – sendet, sobald du sprichst";
     }
 
@@ -37,6 +38,6 @@ final class CarText {
         Radio r = RadioService.radio;
         if (r == null) return "aus " + RadioService.channel(c);
         int channel = RadioService.channel(c);
-        return channel + "|" + sending(r) + "|" + r.isSilent() + "|" + contacts(r) + "|" + r.mesh.chat.count(channel) + "|" + r.mesh.chat.version();
+        return channel + "|" + sending(r) + "|" + r.isPtt() + "|" + r.isSilent() + "|" + contacts(r) + "|" + r.mesh.chat.count(channel) + "|" + r.mesh.chat.version();
     }
 }

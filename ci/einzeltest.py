@@ -56,6 +56,19 @@ def tone(seconds):
         sock.sendto(packet(2, spoken, b'\0\0\x30' + bytes([0x33, 0xBB] * 80), flags=1), ('127.0.0.1', 47475))
         time.sleep(0.02)
 
+def talk_key():
+    tap('Nur mit Sprechtaste'); check(phone.shows('Halten zum Sprechen'), 'Umschalten auf Sprechtaste')
+    recording = lambda: bool(re.search(r'(?m)^.*(session|riid).*de\.wlanfunk', phone.shell('dumpsys', 'audio').split('RecordActivityMonitor')[-1].split('Events')[0]))
+    check(not count(2, 3), 'Ohne Druecken wird nichts gesendet')
+    print('AUFNAHME ohne Druecken', recording())
+    x1, y1, x2, y2 = next(b for t, b in phone.screen() if 'Halten zum' in t)
+    x, y = str((x1 + x2) // 2), str((y1 + y2) // 2)
+    t = threading.Thread(target=lambda: phone.shell('input', 'swipe', x, y, x, y, '9000')); t.start()
+    time.sleep(1); n = rate(count(2, 4)); check(n > 40, f'Gehalten: sendet auch bei Stille ({n:.0f} Pakete/s)')
+    print('AUFNAHME gehalten', recording()); t.join(); time.sleep(1)
+    check(not count(2, 3) and phone.shows('Halten zum Sprechen'), 'Losgelassen: Senden endet')
+    tap('Automatisch senden'); check(phone.shows('Sprich einfach los'), 'Zurueck auf Spracherkennung')
+
 def radio():
     global far
     check(phone.shows('Funk einschalten', 30), 'App startet')
@@ -82,6 +95,7 @@ def radio():
     tap('Lautsprecher ist stumm'); check(not phone.shows('Ton aus', 3), 'Lautsprecher wieder an')
     tap('Sprich einfach los'); check(phone.shows('Du bist stumm'), 'Stummschalten')
     tap('Du bist stumm'); check(phone.shows('Sprich einfach los'), 'Wieder an')
+    talk_key()
     t = threading.Thread(target=tone, args=(15,)); t.start()
     tap('Kanal 2'); check(phone.shows('Auf diesem Kanal ist sonst niemand') and not count(2, 3), 'Anderer Kanal ist getrennt')
     check(phone.shows('Kanal 1, es wird gesendet', 8), 'Kachel zeigt Sprache auf anderem Kanal')

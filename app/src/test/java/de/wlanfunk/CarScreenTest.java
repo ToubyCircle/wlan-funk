@@ -69,6 +69,23 @@ public class CarScreenTest {
         assertFalse(CarText.state(car).isEmpty());
     }
 
+    @Test public void talkKeyIsTappedInTheCar() {
+        Radio r = new Radio(car, 1, 42);
+        RadioService.radio = r;
+        int before = rows().size();
+        r.latch(true);
+        assertFalse(r.talking()); // bei Spracherkennung ohne Wirkung
+        RadioService.setPtt(car, true);
+        r.setMuted(true); // zaehlt mit Sprechtaste nicht
+        assertEquals("Senden | Sprechtaste – einschalten zum Sprechen [aus]", rows().get(1));
+        r.latch(true);
+        assertTrue(rows().get(1).endsWith("[an]"));
+        assertEquals(before, rows().size());
+        RadioService.setPtt(car, false);
+        assertFalse(r.talking());
+        assertTrue(r.isMuted());
+    }
+
     @Test public void channelListFitsAndMarksCurrent() {
         RadioService.setChannel(car, 8);
         ListTemplate t = (ListTemplate) new CarChannels(car).onGetTemplate();

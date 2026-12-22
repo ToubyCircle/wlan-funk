@@ -8,6 +8,7 @@ import androidx.car.app.CarContext;
 import androidx.car.app.CarToast;
 import androidx.car.app.Screen;
 import androidx.car.app.model.Action;
+import androidx.car.app.model.ActionStrip;
 import androidx.car.app.model.ItemList;
 import androidx.car.app.model.ListTemplate;
 import androidx.car.app.model.Row;
@@ -59,11 +60,12 @@ final class CarScreen extends Screen {
                     .setToggle(new Toggle.Builder(on -> {
                         Radio now = RadioService.radio;
                         if (now != null) {
-                            now.setMuted(!on);
                             if (on) now.claim();
+                            if (now.isPtt()) now.latch(on);
+                            else now.setMuted(!on);
                         }
                         invalidate();
-                    }).setChecked(!r.isMuted() && !r.resting()).build()).build());
+                    }).setChecked(!r.resting() && (r.isPtt() ? r.talking() : !r.isMuted())).build()).build());
             radio.addItem(new Row.Builder().setTitle("Hören")
                     .addText(r.isSilent() ? "Aus – angezeigt wird trotzdem, wer sendet" : "An")
                     .setToggle(new Toggle.Builder(on -> {
@@ -88,7 +90,13 @@ final class CarScreen extends Screen {
                 chat.addItem(new Row.Builder().setTitle(i == 0 ? "Noch keine Nachrichten" : "–").build());
             }
         }
+        boolean ptt = RadioService.ptt(c);
         return new ListTemplate.Builder().setTitle("WLAN-Funk").setHeaderAction(Action.APP_ICON)
+                .setActionStrip(new ActionStrip.Builder().addAction(new Action.Builder()
+                        .setTitle(ptt ? "Sprechtaste" : "Automatisch").setOnClickListener(() -> {
+                            RadioService.setPtt(c, !ptt);
+                            invalidate();
+                        }).build()).build())
                 .addSectionedList(SectionedItemList.create(radio.build(), "Funk"))
                 .addSectionedList(SectionedItemList.create(chat.build(), "Nachrichten"))
                 .build();

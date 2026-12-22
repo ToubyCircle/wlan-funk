@@ -46,6 +46,14 @@ public final class RadioService extends Service {
         if (radio != null) radio.setSensitivity(s);
     }
 
+    /** Sprechtaste statt Spracherkennung; jedes Geraet merkt sich seine eigene Einstellung. */
+    static boolean ptt(Context c) { return prefs(c).getBoolean("ptt", false); }
+
+    static void setPtt(Context c, boolean p) {
+        prefs(c).edit().putBoolean("ptt", p).apply();
+        if (radio != null) radio.setPtt(p);
+    }
+
     static boolean silent(Context c) { return prefs(c).getBoolean("silent", false); }
 
     static void setSilent(Context c, boolean s) {
@@ -75,6 +83,7 @@ public final class RadioService extends Service {
         Radio r = new Radio(this, channel(this), author());
         r.setSensitivity(sensitivity(this));
         r.setSilent(silent(this));
+        r.setPtt(ptt(this));
         long started = System.currentTimeMillis();
         // Der nachgeholte Verlauf von frueher meldet sich nicht, wohl aber seither Verpasstes
         r.mesh.arrival = (m, live) -> {

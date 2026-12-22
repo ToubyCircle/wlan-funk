@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         handler.removeCallbacksAndMessages(null);
+        page.hidden();
         RadioService.visible = false;
         super.onStop();
     }

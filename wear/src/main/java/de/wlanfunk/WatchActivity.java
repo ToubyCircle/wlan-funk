@@ -33,7 +33,8 @@ public final class WatchActivity extends Activity {
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
     private LinearLayout page, controls;
     private TextView status, contacts, chat, details;
-    private Button main, speaker, write, level, diagnosis;
+    private Button main, speaker, write, mode, level, diagnosis;
+    private TalkTouch touch;
     private boolean diagnosing;
 
     private final Runnable refresh = new Runnable() {
@@ -60,9 +61,11 @@ public final class WatchActivity extends Activity {
             Radio r = RadioService.radio;
             if (r == null) switchOn();
             else if (r.resting()) r.claim();
+            else if (r.isPtt()) r.latch(!r.talking());
             else r.setMuted(!r.isMuted());
             update();
         });
+        touch = new TalkTouch(main, this::update);
         controls = new LinearLayout(this);
         controls.setBaselineAligned(false);
         speaker = Ui.button(this, "", 20);
@@ -85,6 +88,11 @@ public final class WatchActivity extends Activity {
         controls.setPadding(inset, 0, inset, 0);
         page.addView(controls, below(6));
         write = button("Nachricht", 48, v -> askForText());
+        mode = button("", 48, v -> {
+            RadioService.setPtt(this, !RadioService.ptt(this));
+            update();
+        });
+        mode.setTextSize(13);
 
         LinearLayout row = null;
         for (int i = 0; i < tiles.length; i++) {
@@ -161,6 +169,9 @@ public final class WatchActivity extends Activity {
             if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c).size());
             else tiles[i].update(c == channel, false, 0, 0);
         }
+        boolean byKey = RadioService.ptt(this);
+        Ui.set(mode, byKey ? "Senden: Sprechtaste" : "Senden: automatisch");
+        Ui.show(level, !byKey);
         Ui.set(level, "Empfindlichkeit: " + LEVELS[RadioService.sensitivity(this)]);
         level.setTextSize(13);
         if (!on) {
@@ -183,8 +194,9 @@ public final class WatchActivity extends Activity {
         else if (sending) Ui.paint(main, Ui.GREEN, Ui.GREEN);
         else Ui.paint(main, Ui.PANEL, Ui.GREEN);
         main.setTextColor(sending ? Ui.DARK : Ui.TEXT);
-        Ui.set(main, resting ? "Ton ist am Handy" : r.isMuted() ? "Stumm" : sending ? "Du sendest" : "Sprich los");
+        Ui.set(main, resting ? "Ton ist am Handy" : r.isMuted() ? "Stumm" : sending ? "Du sendest" : byKey ? "Halten" : "Sprich los");
         main.setContentDescription(resting ? "Ton ist am Handy, antippen für die Uhr"
+                : byKey ? (sending ? "Sprechtaste, du sendest" : "Sprechtaste, zum Sprechen halten")
                 : r.isMuted() ? "Stumm, zum Einschalten antippen" : "Mikrofon ist an, zum Stummschalten antippen");
         boolean silent = r.isSilent();
         Ui.set(speaker, silent ? "🔇" : "🔊");
@@ -272,6 +284,7 @@ public final class WatchActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        touch.release();
         RadioService.visible = false;
         handler.removeCallbacksAndMessages(null);
         super.onStop();
