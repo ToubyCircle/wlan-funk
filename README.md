@@ -10,6 +10,8 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 
 Mit 🔊/🔇 schaltest du den Lautsprecher stumm; wer gerade sendet, zeigen Kacheln und Namen trotzdem grün an. Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
+**Wechselsprechen:** Solange jemand anderes zu hören ist, sendet dein Mikrofon nicht, sonst gäbe es ein Echo. Reden zwei zugleich, setzt sich der Lautere durch.
+
 Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
 
 - **WLAN oder Hotspot**

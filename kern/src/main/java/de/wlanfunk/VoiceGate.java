@@ -11,17 +11,12 @@ final class VoiceGate {
 
     void setSensitivity(int s) { sensitivity = Math.max(LOW, Math.min(HIGH, s)); }
 
-    /**
-     * receiving: Waehrend andere sprechen, kommt deren Stimme aus dem Lautsprecher zurueck ins Mikrofon.
-     * Dann muss man deutlich lauter sprechen, um dazwischenzureden, sonst entsteht ein Echo.
-     */
-    boolean open(short[] frame, boolean receiving) {
-        double sum = 0;
-        for (short s : frame) sum += (double) s * s;
-        double level = Math.sqrt(sum / frame.length);
+    void close() { hold = 0; }
+
+    boolean open(double level) {
         floor = level < floor ? floor * 0.9 + level * 0.1 : floor * 1.002; // steigt um etwa 10 % pro Sekunde
         int s = sensitivity;
-        double threshold = Math.max(MINIMUM[s], floor * FACTOR[s]) * (receiving ? 3 : 1);
+        double threshold = Math.max(MINIMUM[s], floor * FACTOR[s]);
         if (level > threshold) hold = HOLD;
         else if (hold > 0) hold--;
         return hold > 0;

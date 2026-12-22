@@ -305,8 +305,6 @@ public class MeshTest {
         talk(10);
         assertTrue(net.get(2).busy(1));
         assertTrue(net.get(0).busy(1));
-        assertTrue(net.get(1).hearing());
-        assertTrue(!net.get(2).hearing()); // anderer Kanal
         assertTrue(!net.get(2).busy(4));
         now += 1000;
         assertTrue(!net.get(2).busy(1));
@@ -333,7 +331,6 @@ public class MeshTest {
     @Test public void watchHearsOthersThroughPhone() {
         buildWatch("0-1", "1-2");
         assertTrue(talk(300)[2] > 280);
-        assertTrue(net.get(2).hearing());
         assertTrue(net.get(2).paired());
         assertTrue(!net.get(0).paired());
     }
@@ -347,7 +344,7 @@ public class MeshTest {
         assertTrue(talk(200)[2] > 190);
     }
 
-    @Test public void companionDoesNotSteerWifiDirectOrEcho() {
+    @Test public void companionDoesNotSteerWifiDirect() {
         buildWatch("1-2");
         assertEquals(null, net.get(1).isFirstOfSlowGroup());
         assertTrue(!net.get(1).hasAnyFastLink());
@@ -355,7 +352,6 @@ public class MeshTest {
         net.get(2).sound(new byte[Adpcm.SIZE]);
         deliver();
         assertTrue(net.get(1).busy(1));
-        assertTrue(!net.get(1).hearing());
     }
 
     @Test public void onlyOneOfWatchAndPhoneHasSound() {

@@ -109,6 +109,7 @@ final class Radio {
     private final Turn turn;
     private volatile boolean running, muted, micFailed, sending, silent, paused;
     private final VoiceGate gate = new VoiceGate();
+    private final Duplex duplex = new Duplex();
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -531,8 +532,17 @@ final class Radio {
                     got += n;
                 }
                 micFailed = false;
+                long now = SystemClock.elapsedRealtime();
+                if (!duplex.maySend(now)) { // aus dem Lautsprecher spricht gerade jemand anderes
+                    sending = false;
+                    gate.close();
+                    before.clear();
+                    continue;
+                }
                 byte[] encoded = coder.encode(frame);
-                sending = gate.open(frame, mesh.hearing() && !silent); // ohne Lautsprecher gibt es kein Echo
+                double level = Duplex.level(frame);
+                sending = gate.open(level);
+                if (sending) duplex.sent(now, level);
                 if (sending) {
                     while (!before.isEmpty()) mesh.sound(before.poll());
                     mesh.sound(encoded);
@@ -586,7 +596,12 @@ final class Radio {
                     for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
                 long now = SystemClock.elapsedRealtime();
-                if (silent || resting()) any = false; // Abschnitte trotzdem abholen, sonst stauen sie sich
+                for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
+                // Abschnitte immer abholen, sonst stauen sie sich
+                if (any && (silent || resting() || !duplex.mayPlay(now, Duplex.level(out)))) {
+                    any = false;
+                    Arrays.fill(out, (short) 0);
+                }
                 if (any) quiet = now;
                 if (any && !open) {
                     audio.requestAudioFocus(focus);
@@ -602,7 +617,6 @@ final class Radio {
                     pause(20); // gibt sonst write() den 20-ms-Takt vor
                     continue;
                 }
-                for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
                 int n = track.write(out, 0, out.length);
                 if (n < 0) throw new IllegalStateException("Schreibfehler " + n);
             }

@@ -79,7 +79,6 @@ final class Mesh {
     private final Set<Integer> departed = new HashSet<>();
     private final AtomicLongArray talkedOn = new AtomicLongArray(Chat.CHANNELS);
     private final long[] askedAny = new long[Chat.CHANNELS];
-    private volatile long heard = NEVER;
     private volatile int channel;
     private int beaconSeq, soundSeq;
 
@@ -112,9 +111,6 @@ final class Mesh {
     }
 
     /** Wird auf diesem Kanal gerade gesprochen, auch von diesem Geraet? */
-    /** Spricht gerade jemand anderes auf dem eigenen Kanal? */
-    boolean hearing() { return clock.getAsLong() - heard < TALK_HOLD; }
-
     boolean busy(int c) { return clock.getAsLong() - talkedOn.get(c - 1) < TALK_HOLD; }
 
     void setAuthor(int a) { author = a; }
@@ -290,7 +286,6 @@ final class Mesh {
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
             talkedOn.set(p.channel - 1, now);
-            if (p.channel == channel && !origin.companion) heard = now;
         }
         if (p.type == Packet.AUDIO && p.channel == channel) {
             origin.jitter.setSlow((p.flags & Packet.SLOW) != 0);

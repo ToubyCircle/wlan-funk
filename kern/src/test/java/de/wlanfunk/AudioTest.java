@@ -60,34 +60,108 @@ public class AudioTest {
 
     @Test public void gateOpensForSpeechOnly() {
         VoiceGate g = new VoiceGate();
-        for (int t = 0; t < 100; t++) assertFalse(g.open(tone(t, 100), false));
-        assertTrue(g.open(tone(0, 5000), false));
-        for (int t = 0; t < 30; t++) assertTrue(g.open(new short[Adpcm.FRAME], false)); // Nachlauf
-        for (int t = 0; t < 20; t++) g.open(new short[Adpcm.FRAME], false);
-        assertFalse(g.open(new short[Adpcm.FRAME], false));
+        for (int t = 0; t < 100; t++) assertFalse(g.open(Duplex.level(tone(t, 100))));
+        assertTrue(g.open(Duplex.level(tone(0, 5000))));
+        for (int t = 0; t < 30; t++) assertTrue(g.open(Duplex.level(new short[Adpcm.FRAME]))); // Nachlauf
+        for (int t = 0; t < 20; t++) g.open(Duplex.level(new short[Adpcm.FRAME]));
+        assertFalse(g.open(Duplex.level(new short[Adpcm.FRAME])));
     }
 
     @Test public void gateLearnsSteadyNoise() {
         VoiceGate g = new VoiceGate();
         int open = 0;
-        for (int t = 0; t < 1000; t++) if (g.open(tone(t, 1500), false)) open++; // etwa Fahrgeraeusch
+        for (int t = 0; t < 1000; t++) if (g.open(Duplex.level(tone(t, 1500)))) open++; // etwa Fahrgeraeusch
         assertTrue("offen " + open, open < 250); // nach rund 4 s gelernt
-        assertTrue(g.open(tone(0, 9000), false));
+        assertTrue(g.open(Duplex.level(tone(0, 9000))));
     }
 
-    @Test public void sensitivityAndEchoGuard() {
+    @Test public void sensitivity() {
         VoiceGate low = new VoiceGate(), high = new VoiceGate();
         low.setSensitivity(VoiceGate.LOW);
         high.setSensitivity(VoiceGate.HIGH);
         for (int t = 0; t < 50; t++) {
-            low.open(new short[Adpcm.FRAME], false);
-            high.open(new short[Adpcm.FRAME], false);
+            low.open(0);
+            high.open(0);
         }
-        assertFalse(low.open(tone(0, 300), false));
-        assertTrue(high.open(tone(0, 300), false));
-        VoiceGate g = new VoiceGate();
-        for (int t = 0; t < 50; t++) g.open(new short[Adpcm.FRAME], true);
-        assertFalse(g.open(tone(0, 400), true)); // Echo der anderen
-        assertTrue(g.open(tone(0, 3000), true)); // deutlich dazwischenreden
+        assertFalse(low.open(150));
+        assertTrue(high.open(150));
+    }
+
+    /** Ein Geraet mit Spracherkennung und Wechselsprechen, wie in Radio verdrahtet. */
+    private static final class Phone {
+        final VoiceGate gate = new VoiceGate();
+        final Duplex duplex = new Duplex();
+        boolean sending;
+        double plays;
+        double speak(long now, double mic) {
+            sending = false;
+            if (!duplex.maySend(now)) {
+                gate.close();
+                return -1;
+            }
+            sending = gate.open(mic);
+            if (!sending) return -1;
+            duplex.sent(now, mic);
+            return mic;
+        }
+        void hear(long now, double level) { plays = level >= 0 && duplex.mayPlay(now, level) ? level : 0; }
+    }
+
+    /**
+     * A spricht 3 s, B hoert zu. Der Lautsprecher von B landet mit 0,2 s Verzoegerung in dessen Mikrofon,
+     * direct ist der Anteil der Stimme, der B im selben Raum unmittelbar erreicht. Liefert, wie lange A sich selbst hoert.
+     */
+    private static int echoMillis(double speaker, double direct) {
+        int delay = 10; // je 20 ms fuer Uebertragung und fuer die Ausgabe
+        double[] ab = new double[400], ba = new double[400], out = new double[400];
+        Phone a = new Phone(), b = new Phone();
+        int echo = 0;
+        for (int t = 0; t < 400; t++) {
+            long now = 100_000 + t * 20L;
+            double voice = t >= 50 && t < 200 && t % 40 < 32 ? 4000 : 20; // Woerter mit kurzen Pausen
+            ab[t] = a.speak(now, voice);
+            ba[t] = b.speak(now, voice * direct + (t >= delay ? out[t - delay] * speaker : 0));
+            a.hear(now, t >= delay ? ba[t - delay] : -1);
+            b.hear(now, t >= delay ? ab[t - delay] : -1);
+            out[t] = b.plays;
+            if (a.plays > 250) echo += 20;
+        }
+        return echo;
+    }
+
+    @Test public void noEchoFromOtherSpeaker() {
+        assertEquals(0, echoMillis(0.3, 0));
+        assertEquals(0, echoMillis(1.0, 0)); // sehr lauter Lautsprecher
+    }
+
+    @Test public void noEchoWithBothPhonesInOneRoom() {
+        assertEquals(0, echoMillis(0.5, 0.3));
+    }
+
+    @Test public void answerIsPossibleSoonAfterwards() {
+        Phone b = new Phone();
+        for (int t = 0; t < 50; t++) b.speak(t * 20L, 20);
+        b.hear(1000, 4000);
+        assertTrue(b.speak(1020, 4000) < 0);
+        for (long now = 1040; now < 1000 + Duplex.TAIL; now += 20) b.hear(now, 20); // Nachlauf ohne Sprache sperrt nicht laenger
+        assertTrue(b.speak(1000 + Duplex.TAIL, 4000) > 0);
+    }
+
+    @Test public void louderOneWinsWhenBothTalk() {
+        Phone a = new Phone(), b = new Phone();
+        long now = 0;
+        for (; now < 1000; now += 20) {
+            a.speak(now, 20);
+            b.speak(now, 20);
+        }
+        double x = -1, y = -1;
+        for (; now < 2000; now += 20) {
+            a.hear(now, y);
+            b.hear(now, x);
+            x = a.speak(now, 5000);
+            y = b.speak(now, 2000);
+        }
+        assertTrue(a.sending && !b.sending);
+        assertTrue(b.plays > 0 && a.plays == 0);
     }
 }
