@@ -9,7 +9,7 @@ package de.wlanfunk;
  */
 final class EchoGuard {
     private static final int FRAME_MS = 20, LAGS = 50, RING = 128; // Echo bis zu 1 s spaeter
-    private static final double LOUD = 15.8, MARGIN = 1.5, FORGET = 0.985; // Pegel als Wurzel, 15.8 entspricht 250
+    private static final double LOUD = 15.8, MARGIN = 2.2, FORGET = 0.985; // Pegel als Wurzel, 15.8 entspricht 250
     private final double[] original = new double[RING];
     private final long[] when = new long[RING];
     private final double[] n = new double[LAGS], x = new double[LAGS], y = new double[LAGS],
@@ -56,7 +56,7 @@ final class EchoGuard {
         }
         double expected;
         if (seen < 40) expected = careful ? loudest : 0;
-        else if (match < 0.75) expected = 0; // kein Zusammenhang: Kopfhoerer oder gute Echounterdrueckung
+        else if (match < 0.8) expected = 0; // kein Zusammenhang: Kopfhoerer oder gute Echounterdrueckung
         else {
             double near = 0;
             for (int d = -3; d <= 4; d++) near = Math.max(near, at(slot - best + d));
