@@ -8,7 +8,7 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 2. Berechtigungen erlauben. Bluetooth, WLAN und Standort einschalten.
 3. Handys auf demselben Kanal finden sich von selbst. Gesendet wird automatisch, sobald du sprichst (Empfindlichkeit im Menü ⋮). Das läuft auch bei ausgeschaltetem Display.
 
-Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
+Mit 🔊/🔇 schaltest du den Lautsprecher stumm; wer gerade sendet, zeigen Kacheln und Namen trotzdem grün an. Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
 Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
 
@@ -28,7 +28,7 @@ Jeder der 8 Kanäle ist zugleich ein Gruppenchat. Jedes eingeschaltete Handy spe
 
 Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es wird gesprochen, Punkt = enthält Nachrichten, gelb = ungelesen.
 
-**Android Auto:** Die App erscheint auf dem Autodisplay mit Senden ein/aus, Kanalwahl und den vier neuesten Nachrichten des Kanals.
+**Android Auto:** Die App erscheint auf dem Autodisplay mit Senden und Hören ein/aus, Kanalwahl und den drei neuesten Nachrichten des Kanals.
 
 **Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen dafür in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
 

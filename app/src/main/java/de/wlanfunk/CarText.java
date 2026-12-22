@@ -32,6 +32,6 @@ final class CarText {
         Radio r = RadioService.radio;
         if (r == null) return "aus " + RadioService.channel(c);
         int channel = RadioService.channel(c);
-        return channel + "|" + sending(r) + "|" + contacts(r) + "|" + r.mesh.chat.count(channel) + "|" + r.mesh.chat.version();
+        return channel + "|" + sending(r) + "|" + r.isSilent() + "|" + contacts(r) + "|" + r.mesh.chat.count(channel) + "|" + r.mesh.chat.version();
     }
 }

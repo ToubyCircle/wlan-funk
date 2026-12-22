@@ -44,7 +44,7 @@ public class CarScreenTest {
     @Test public void radioOff() {
         List<String> rows = rows();
         assertEquals("Funk ist aus | Antippen zum Einschalten", rows.get(1));
-        assertEquals(2 + 2 + CarScreen.MESSAGES, rows.size());
+        assertEquals(2 + 2 + CarScreen.MESSAGES, rows.size()); // eingeschaltet kommt "Hören" dazu
     }
 
     @Test public void showsToggleChannelAndNewestMessages() {
@@ -56,11 +56,16 @@ public class CarScreenTest {
         List<String> rows = rows();
         assertEquals(before, rows.size());
         assertEquals("Senden | An – sendet, sobald du sprichst [an]", rows.get(1));
-        assertEquals("Kanal 3 | Sonst niemand hier", rows.get(2));
-        assertEquals("Ich | Nachricht 6", rows.get(4));
-        assertEquals("Ich | Nachricht 3", rows.get(7));
+        assertEquals("Hören | An [an]", rows.get(2));
+        assertEquals("Kanal 3 | Sonst niemand hier", rows.get(3));
+        assertEquals("Ich | Nachricht 6", rows.get(5));
+        assertEquals("Ich | Nachricht 4", rows.get(7));
         r.setMuted(true);
+        RadioService.setSilent(car, true);
         assertTrue(rows().get(1).endsWith("[aus]"));
+        assertEquals(before, rows().size());
+        assertTrue(rows().get(2).startsWith("Hören | Aus") && rows().get(2).endsWith("[aus]"));
+        RadioService.setSilent(car, false);
         assertFalse(CarText.state(car).isEmpty());
     }
 

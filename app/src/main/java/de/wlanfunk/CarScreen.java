@@ -24,7 +24,7 @@ import java.util.List;
  * Die Zahl der Zeilen bleibt immer gleich, sonst zaehlt Android Auto jede Aktualisierung als neuen Schritt.
  */
 final class CarScreen extends Screen {
-    static final int MESSAGES = 4;
+    static final int MESSAGES = 3;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String shown = "";
 
@@ -61,6 +61,12 @@ final class CarScreen extends Screen {
                         if (now != null) now.setMuted(!on);
                         invalidate();
                     }).setChecked(!r.isMuted()).build()).build());
+            radio.addItem(new Row.Builder().setTitle("Hören")
+                    .addText(r.isSilent() ? "Aus – angezeigt wird trotzdem, wer sendet" : "An")
+                    .setToggle(new Toggle.Builder(on -> {
+                        RadioService.setSilent(c, !on);
+                        invalidate();
+                    }).setChecked(!r.isSilent()).build()).build());
         }
         Row.Builder ch = new Row.Builder().setTitle("Kanal " + channel).setBrowsable(true)
                 .setOnClickListener(() -> getScreenManager().push(new CarChannels(c)));

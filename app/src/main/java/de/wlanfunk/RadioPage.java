@@ -22,7 +22,7 @@ final class RadioPage {
     private final TextView status, contacts, hint, intro;
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
     private final ChatView chat;
-    private final Button main, off, allow, more;
+    private final Button main, speaker, off, allow, more;
 
     RadioPage(MainActivity a) {
         activity = a;
@@ -91,6 +91,14 @@ final class RadioPage {
             update();
         });
         controls.addView(main, new LinearLayout.LayoutParams(0, Ui.dp(a, 64), 1));
+        speaker = Ui.button(a, "", 24);
+        speaker.setOnClickListener(v -> {
+            RadioService.setSilent(activity, !RadioService.silent(activity));
+            update();
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Ui.dp(a, 72), Ui.dp(a, 64));
+        sp.leftMargin = Ui.dp(a, 8);
+        controls.addView(speaker, sp);
         off = Ui.button(a, "Aus", 18);
         off.setContentDescription("Funk ausschalten");
         off.setOnClickListener(v -> {
@@ -154,6 +162,12 @@ final class RadioPage {
         Ui.show(chat, on);
         Ui.show(intro, !on);
         Ui.show(off, on);
+        Ui.show(speaker, on);
+        boolean silent = RadioService.silent(activity);
+        Ui.set(speaker, silent ? "🔇" : "🔊");
+        Ui.paint(speaker, silent ? Ui.RED : Ui.PANEL, silent ? Ui.RED : Ui.PANEL);
+        speaker.setContentDescription(silent ? "Lautsprecher ist stumm, zum Einschalten antippen"
+                : "Lautsprecher ist an, zum Stummschalten antippen");
         if (on) chat.update(r, channel);
         for (int i = 0; i < tiles.length; i++) {
             int c = i + 1;
@@ -187,7 +201,7 @@ final class RadioPage {
 
         List<Radio.Contact> list = r.contacts();
         int others = r.mesh.onOtherChannels(), all = list.size() + others;
-        Ui.set(status, all == 0 ? "Suche andere Handys …" : all == 1 ? "1 Handy verbunden" : all + " Handys verbunden");
+        Ui.set(status, all == 0 ? "Suche andere Handys …" : all == 1 ? "1 Handy verbunden" : all + " Handys verbunden") + (silent ? " · Ton aus" : ""));
         StringBuilder b = new StringBuilder();
         for (Radio.Contact c : list)
             b.append(b.length() == 0 ? "Hier: " : ", ").append(c.name).append(c.talking ? " spricht" : "")

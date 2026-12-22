@@ -101,7 +101,7 @@ final class Radio {
     private final ExecutorService outbox = Executors.newSingleThreadExecutor(); // Senden ist im UI-Thread verboten
     private final List<Thread> threads = new ArrayList<>();
 
-    private volatile boolean running, muted, micFailed, sending;
+    private volatile boolean running, muted, micFailed, sending, silent;
     private final VoiceGate gate = new VoiceGate();
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
@@ -216,6 +216,11 @@ final class Radio {
     void setMuted(boolean m) { muted = m; }
 
     void setSensitivity(int s) { gate.setSensitivity(s); }
+
+    /** Lautsprecher aus: nichts ist zu hoeren, angezeigt wird das Senden der anderen trotzdem. */
+    void setSilent(boolean s) { silent = s; }
+
+    boolean isSilent() { return silent; }
 
     /** Wird die eigene Stimme gerade gesendet? */
     boolean sending() { return sending && !muted; }
@@ -426,7 +431,7 @@ final class Radio {
                 }
                 micFailed = false;
                 byte[] encoded = coder.encode(frame);
-                sending = gate.open(frame, mesh.hearing());
+                sending = gate.open(frame, mesh.hearing() && !silent); // ohne Lautsprecher gibt es kein Echo
                 if (sending) {
                     while (!before.isEmpty()) mesh.sound(before.poll());
                     mesh.sound(encoded);
@@ -480,6 +485,7 @@ final class Radio {
                     for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
                 long now = SystemClock.elapsedRealtime();
+                if (silent) any = false; // Abschnitte trotzdem abholen, sonst stauen sie sich
                 if (any) quiet = now;
                 if (any && !open) {
                     audio.requestAudioFocus(focus);

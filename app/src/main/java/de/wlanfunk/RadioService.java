@@ -40,6 +40,13 @@ public final class RadioService extends Service {
         if (radio != null) radio.setSensitivity(s);
     }
 
+    static boolean silent(Context c) { return prefs(c).getBoolean("silent", false); }
+
+    static void setSilent(Context c, boolean s) {
+        prefs(c).edit().putBoolean("silent", s).apply();
+        if (radio != null) radio.setSilent(s);
+    }
+
     /** Dauerhafte Kennung, damit eigene Nachrichten auch nach einem Neustart als eigene gelten. */
     private int author() {
         SharedPreferences p = prefs(this);
@@ -53,6 +60,7 @@ public final class RadioService extends Service {
         showNotice();
         Radio r = new Radio(this, channel(this), author());
         r.setSensitivity(sensitivity(this));
+        r.setSilent(silent(this));
         long started = System.currentTimeMillis();
         // Der nachgeholte Verlauf von frueher meldet sich nicht, wohl aber seither Verpasstes
         r.mesh.arrival = (m, live) -> {
