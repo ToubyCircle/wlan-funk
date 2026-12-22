@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.RemoteInput;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,6 +38,8 @@ public final class WatchActivity extends Activity {
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
+            Radio r = RadioService.radio;
+            setVolumeControlStream(r != null && r.inCall() ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
             update();
             handler.postDelayed(this, 400);
         }

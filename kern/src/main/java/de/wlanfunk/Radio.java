@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -109,7 +110,9 @@ final class Radio {
     private final Turn turn;
     private volatile boolean running, muted, micFailed, sending, silent, paused;
     private final VoiceGate gate = new VoiceGate();
-    private final Duplex duplex = new Duplex();
+    /** Lautsprecher gegen Mikrofon, und die eigene Stimme gegen das, was von anderen zurueckkommt. */
+    private final EchoGuard speaker = new EchoGuard(true), returning = new EchoGuard(false);
+    private volatile boolean call;
     /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
     private final AudioAttributes voice = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -533,20 +536,16 @@ final class Radio {
                 }
                 micFailed = false;
                 long now = SystemClock.elapsedRealtime();
-                if (!duplex.maySend(now)) { // aus dem Lautsprecher spricht gerade jemand anderes
-                    sending = false;
-                    gate.close();
-                    before.clear();
-                    continue;
-                }
                 byte[] encoded = coder.encode(frame);
-                double level = Duplex.level(frame);
-                sending = gate.open(level);
-                if (sending) duplex.sent(now, level);
+                double level = EchoGuard.level(frame);
+                boolean echo = speaker.isEcho(now, level);
+                sending = echo ? gate.echo() : gate.open(level);
+                if (echo) before.clear();
+                if (sending) returning.original(now, level);
                 if (sending) {
                     while (!before.isEmpty()) mesh.sound(before.poll());
                     mesh.sound(encoded);
-                } else {
+                } else if (!echo) {
                     before.add(encoded);
                     if (before.size() > 10) before.poll();
                 }
@@ -574,46 +573,37 @@ final class Radio {
 
     /** Spielt ab, was auf dem eigenen Kanal gesprochen wird; nur dann ist die Ausgabe offen. */
     private void play() {
-        int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioTrack track = new AudioTrack.Builder().setAudioAttributes(voice)
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(Math.max(min, Adpcm.FRAME * 4))
-                .setTransferMode(AudioTrack.MODE_STREAM).build();
+        AudioTrack track = null;
         int[] mix = new int[Adpcm.FRAME];
         short[] out = new short[Adpcm.FRAME];
-        boolean open = false;
         long quiet = 0;
         try {
             while (running) {
                 Arrays.fill(mix, 0);
                 boolean any = false;
                 for (Mesh.Node n : mesh.onChannel()) {
-                    short[] f = n.jitter.poll();
+                    short[] f = n.jitter.poll(); // immer abholen, sonst stauen sich die Abschnitte
                     if (f == null || n.companion) continue;
                     any = true;
                     for (int i = 0; i < mix.length; i++) mix[i] += f[i];
                 }
-                long now = SystemClock.elapsedRealtime();
                 for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
-                // Abschnitte immer abholen, sonst stauen sie sich
-                if (any && (silent || resting() || !duplex.mayPlay(now, Duplex.level(out)))) {
+                long now = SystemClock.elapsedRealtime();
+                if (any && (silent || resting() || returning.isEcho(now, EchoGuard.level(out)))) {
                     any = false;
                     Arrays.fill(out, (short) 0);
                 }
+                speaker.original(now, EchoGuard.level(out));
                 if (any) quiet = now;
-                if (any && !open) {
-                    audio.requestAudioFocus(focus);
-                    track.play();
-                    open = true;
-                } else if (!any && open && now - quiet > 1000) {
-                    track.pause();
-                    track.flush();
+                if (any && track == null) {
+                    track = openOutput();
+                } else if (!any && track != null && now - quiet > 1000) {
+                    track.release();
+                    track = null;
                     audio.abandonAudioFocusRequest(focus);
-                    open = false;
                 }
-                if (!open) {
+                if (call && now - quiet > 5000) endCall(); // nicht in jeder Sprechpause umschalten
+                if (track == null) {
                     pause(20); // gibt sonst write() den 20-ms-Takt vor
                     continue;
                 }
@@ -621,9 +611,70 @@ final class Radio {
                 if (n < 0) throw new IllegalStateException("Schreibfehler " + n);
             }
         } finally {
-            if (open) audio.abandonAudioFocusRequest(focus);
-            track.release();
+            if (track != null) {
+                track.release();
+                audio.abandonAudioFocusRequest(focus);
+            }
+            endCall();
         }
     }
 
+    private AudioTrack openOutput() {
+        audio.requestAudioFocus(focus);
+        if (!onSpeaker()) endCall();
+        else if (!call && audio.getMode() == AudioManager.MODE_NORMAL) beginCall();
+        AudioAttributes a = call ? new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build() : voice;
+        int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioTrack track = new AudioTrack.Builder().setAudioAttributes(a)
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(Math.max(min, Adpcm.FRAME * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM).build();
+        track.play();
+        return track;
+    }
+
+    /** Laeuft gerade der Telefoniemodus? Dann gilt die Gespraechslautstaerke. */
+    boolean inCall() { return call; }
+
+    /** Im Telefoniemodus rechnet das Handy den eigenen Lautsprecher aus dem Mikrofon heraus. */
+    private void beginCall() {
+        call = true;
+        audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        if (Build.VERSION.SDK_INT >= 31) {
+            for (AudioDeviceInfo d : audio.getAvailableCommunicationDevices())
+                if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) audio.setCommunicationDevice(d);
+        } else {
+            audio.setSpeakerphoneOn(true);
+        }
+    }
+
+    private void endCall() {
+        if (!call) return;
+        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
+        else audio.setSpeakerphoneOn(false);
+        audio.setMode(AudioManager.MODE_NORMAL);
+        call = false;
+    }
+
+    /** Kommt der Ton aus dem eingebauten Lautsprecher? Kopfhoerer und Auto brauchen und vertragen den Telefoniemodus nicht. */
+    private boolean onSpeaker() {
+        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
+            switch (d.getType()) {
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                case AudioDeviceInfo.TYPE_USB_HEADSET:
+                case AudioDeviceInfo.TYPE_USB_DEVICE:
+                case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+                case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                case AudioDeviceInfo.TYPE_BLE_SPEAKER:
+                case AudioDeviceInfo.TYPE_HEARING_AID:
+                    return false;
+                default:
+            }
+        return !ChatNotices.inCar(context);
+    }
 }

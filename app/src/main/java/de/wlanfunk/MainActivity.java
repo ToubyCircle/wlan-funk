@@ -24,6 +24,8 @@ public final class MainActivity extends Activity {
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
+            Radio r = RadioService.radio;
+            setVolumeControlStream(r != null && r.inCall() ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
             page.update();
             handler.postDelayed(this, 250);
         }

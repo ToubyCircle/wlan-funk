@@ -11,7 +11,11 @@ final class VoiceGate {
 
     void setSensitivity(int s) { sensitivity = Math.max(LOW, Math.min(HIGH, s)); }
 
-    void close() { hold = 0; }
+    /** Abschnitt ist nur Echo: nichts daraus lernen, eine begonnene Durchsage laeuft schnell aus. */
+    boolean echo() {
+        hold = Math.max(0, hold - 4);
+        return hold > 0;
+    }
 
     boolean open(double level) {
         floor = level < floor ? floor * 0.9 + level * 0.1 : floor * 1.002; // steigt um etwa 10 % pro Sekunde
