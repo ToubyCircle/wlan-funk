@@ -39,6 +39,10 @@ final class Mesh {
         volatile String name = "Gerät";
         volatile int channel;
         volatile boolean companion;
+        /** App-Version; 0, solange unbekannt oder aelter als die Versionspruefung. */
+        volatile int version;
+        volatile String versionName = "";
+        volatile boolean watch;
         private volatile int relays;
         private volatile Set<Integer> neighbours = Collections.emptySet();
         private volatile Link fast, slow;
@@ -80,7 +84,8 @@ final class Mesh {
     private final AtomicLongArray talkedOn = new AtomicLongArray(Chat.CHANNELS);
     private final long[] askedAny = new long[Chat.CHANNELS];
     private volatile int channel;
-    private int beaconSeq, soundSeq;
+    private int beaconSeq, soundSeq, ticks;
+    private volatile byte[] version;
 
     /** id gilt fuer diese Sitzung, author kennzeichnet dauerhaft die eigenen Nachrichten. */
     Mesh(int id, int author, String name, int channel, LongSupplier clock) {
@@ -113,6 +118,12 @@ final class Mesh {
     /** Wird auf diesem Kanal gerade gesprochen, auch von diesem Geraet? */
     boolean busy(int c) { return clock.getAsLong() - talkedOn.get(c - 1) < TALK_HOLD; }
 
+    /** Eigene App-Version, die alle paar Sekunden mitgeteilt wird. Uhr und Handy haben verschiedene Apps. */
+    void setVersion(int code, String versionName, boolean watch) {
+        byte[] n = versionName.getBytes(StandardCharsets.UTF_8);
+        version = ByteBuffer.allocate(5 + n.length).putInt(code).put((byte) (watch ? 1 : 0)).put(n).array();
+    }
+
     void setAuthor(int a) { author = a; }
 
     boolean own(Chat.Message m) { return m.author == author; }
@@ -134,11 +145,16 @@ final class Mesh {
     /** Zahl der Geraete dazwischen, 0 bei direkter Verbindung. */
     int relays(Node n) { return link(n) != null ? 0 : n.relays; }
 
+    /** Direkter Weg ueber WLAN oder Wi-Fi Direct, oder null. */
+    Link fastLink(Node n) {
+        Link l = link(n);
+        return l == null || l.slow() ? null : l;
+    }
+
     /** Ist das Geraet schon direkt ueber WLAN erreichbar? */
     boolean hasFastLink(int nodeId) {
         Node n = nodes.get(nodeId);
-        Link l = n == null ? null : link(n);
-        return l != null && !l.slow();
+        return n != null && fastLink(n) != null;
     }
 
     boolean hasAnyFastLink() {
@@ -181,6 +197,7 @@ final class Mesh {
         for (int i : ids) b.putInt(i);
         for (int c = 1; c <= Chat.CHANNELS; c++) b.putInt(chat.digest(c));
         emit(Packet.BEACON, b.put(n).array(), announce);
+        if (version != null && ticks++ % 4 == 0) emit(Packet.VERSION, version, announce);
     }
 
     synchronized void bye(Collection<? extends Link> announce) {
@@ -283,6 +300,7 @@ final class Mesh {
         origin.channel = p.channel;
         origin.relays = Packet.MAX_TTL - p.ttl;
         if (p.type == Packet.BEACON) readBeacon(origin, p.payload, origin == via);
+        if (p.type == Packet.VERSION) readVersion(origin, p.payload);
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
             talkedOn.set(p.channel - 1, now);
@@ -334,6 +352,18 @@ final class Mesh {
         }
         String s = new String(payload, b.position(), Math.min(160, b.remaining()), StandardCharsets.UTF_8);
         if (!s.isEmpty()) n.name = s;
+    }
+
+    private static void readVersion(Node n, byte[] payload) {
+        if (payload.length < 6 || payload.length > 25) return;
+        ByteBuffer b = ByteBuffer.wrap(payload);
+        int code = b.getInt();
+        boolean watch = b.get() == 1;
+        String s = new String(payload, 5, payload.length - 5, StandardCharsets.UTF_8);
+        if (code < 1 || !s.matches("[0-9.]+")) return;
+        n.versionName = s;
+        n.watch = watch;
+        n.version = code;
     }
 
     /** Der Nachbar hat andere Nachrichten: fehlende anfordern, aber nicht bei allen Nachbarn zugleich. */

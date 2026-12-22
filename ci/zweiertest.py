@@ -5,7 +5,7 @@ from emu import Device
 
 SDK = os.environ.get('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT']
 IMAGE = 'system-images;android-34;google_apis;x86_64'
-anna, ben = Device('emulator-5554'), Device('emulator-5556')
+anna, ben = Device('emulator-5554'), Device('emulator-5556', 'wlan-funk-naechste.apk')  # Ben hat die neuere Version
 
 def boot_second():
     subprocess.run(f'echo no | $(ls -d {SDK}/cmdline-tools/*/bin/avdmanager | head -1) create avd --force -n zwei --package "{IMAGE}"', shell=True)
@@ -30,6 +30,39 @@ def connected():
     a, b = here(anna), here(ben)
     if 'Ben' not in a or 'Anna' not in b: return None
     return 'Bluetooth' if '(Bluetooth)' in a else 'WLAN'
+
+def version(d):
+    m = re.search(r'versionCode=(\d+)', d.shell('dumpsys', 'package', 'de.wlanfunk'))
+    return int(m[1]) if m else 0
+
+def upgrade():
+    """Anna holt sich die neuere Version direkt von Ben und installiert sie."""
+    old, new = version(anna), version(ben)
+    print('VERSION', old, new)
+    check(new > old and anna.shows('von Ben holen', 40), 'Neuere Version wird angeboten')
+    check('von Anna holen' not in ben.text(), 'Aeltere Version wird nicht angeboten')
+    anna.shell('appops', 'set', 'de.wlanfunk', 'REQUEST_INSTALL_PACKAGES', 'allow')
+    anna.tap('von Ben holen')
+    asked = False
+    for _ in range(20):
+        labels = [t for t, _ in anna.screen()]
+        button = next((t for t in labels if t in ('Update', 'Install', 'Aktualisieren')), None)
+        if button:
+            print('UI Installation:', ' | '.join(labels)); asked = True
+            anna.tap(button); break
+        time.sleep(2)
+    check(asked, 'Android fragt nach der Installation')
+    if not asked: print('UI', anna.text())
+    for _ in range(30):
+        if version(anna) == new: break
+        time.sleep(2)
+    check(version(anna) == new, f'Neue Version ist installiert ({version(anna)})')
+    time.sleep(5)
+    check('ist installiert' in anna.shell('dumpsys', 'notification', '--noredact'), 'Benachrichtigung fuehrt zurueck in die App')
+    anna.start(); time.sleep(8); calm()
+    if 'Funk einschalten' in anna.text(): anna.tap('Funk einschalten')
+    check(wait(200) and anna.shows('Alte-Nachricht', 30), 'Nach dem Update wieder verbunden, Chat ist wieder da')
+    check('holen' not in anna.text(), 'Kein Update mehr angeboten')
 
 def wait(seconds, ways=1):
     """Wartet, bis die genannte Zahl verschiedener Wege genutzt wurde."""
@@ -59,6 +92,7 @@ ben.start(); time.sleep(10); calm(); ben.tap('Funk einschalten')
 
 check(wait(200), 'Gemeinsames WLAN: verbunden')
 check(ben.shows('Alte-Nachricht', 20), 'Neues Geraet erhaelt alte Nachrichten')
+upgrade()
 for phone in (anna, ben):
     phone.diagnosis()
     for line in phone.shell('cmd', 'wifi', 'list-networks').splitlines():

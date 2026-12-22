@@ -33,7 +33,7 @@ public final class WatchActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
     private LinearLayout page, controls;
-    private TextView status, contacts, chat, details;
+    private TextView status, contacts, chat, details, outdated;
     private Button main, speaker, write, mode, level, diagnosis;
     private TalkTouch touch;
     private boolean diagnosing;
@@ -123,6 +123,7 @@ public final class WatchActivity extends Activity {
             RadioService.setSensitivity(this, (RadioService.sensitivity(this) + 1) % LEVELS.length);
             update();
         });
+        outdated = text(13, Ui.AMBER);
         diagnosis = button("Diagnose", 48, v -> {
             diagnosing = !diagnosing;
             diagnosed = 0;
@@ -168,6 +169,7 @@ public final class WatchActivity extends Activity {
         int channel = RadioService.channel(this);
         for (View v : new View[]{controls, write, contacts, chat, diagnosis}) Ui.show(v, on);
         Ui.show(details, on && diagnosing);
+        if (!on) Ui.show(outdated, false);
         for (int i = 0; i < tiles.length; i++) {
             int c = i + 1;
             if (on) tiles[i].update(c == channel, r.mesh.busy(c), r.mesh.chat.count(c), r.mesh.chat.unread(c).size());
@@ -225,6 +227,9 @@ public final class WatchActivity extends Activity {
         }
         // Selten genug, um es in Ruhe lesen oder vorlesen lassen zu koennen
         long now = SystemClock.elapsedRealtime();
+        String newer = r.newerVersion();
+        Ui.show(outdated, newer != null);
+        if (newer != null) Ui.set(outdated, "Uhren-App veraltet: Version " + newer + " gibt es als eigene Datei für die Uhr");
         if (diagnosing && now - diagnosed > 3000) {
             diagnosed = now;
             Ui.set(details, r.diagnosis());

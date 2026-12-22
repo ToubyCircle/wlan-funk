@@ -34,6 +34,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -51,14 +52,19 @@ import java.util.function.Consumer;
 
 /** Funk von App zu App: findet Geraete im lokalen Netz und uebertraegt Sprache in beide Richtungen per UDP. */
 final class Radio {
-    private static final int PORT = 47474, RATE = 16000;
+    static final int PORT = 47474;
+    private static final int RATE = 16000;
 
     /** Stand eines anderen Geraets fuer die Anzeige. */
     static final class Contact {
-        final String name;
+        final String name, version;
+        /** Aeltere App als auf diesem Geraet? */
+        final boolean outdated;
         final boolean talking, bluetooth, companion;
         final int relays, channel;
-        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel, boolean companion) {
+        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel, boolean companion, String version, boolean outdated) {
+            this.version = version;
+            this.outdated = outdated;
             this.companion = companion;
             this.name = name;
             this.channel = channel;
@@ -107,6 +113,9 @@ final class Radio {
     private final List<Thread> threads = new ArrayList<>();
 
     private final boolean watch;
+    private final int version;
+    /** Neue App-Versionen von anderen Handys; auf der Uhr null, dort laesst sich nichts nachinstallieren. */
+    volatile Update update;
     private final Turn turn;
     private volatile boolean running, muted, micFailed, sending, silent, paused;
     private final VoiceGate gate = new VoiceGate();
@@ -159,6 +168,8 @@ final class Radio {
         String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
         mesh = new Mesh(new Random().nextInt(), author, n == null || n.trim().isEmpty() ? Build.MODEL : n.trim(), channel,
                 SystemClock::elapsedRealtime);
+        version = BuildInfo.code(c);
+        mesh.setVersion(version, BuildInfo.version(c), watch);
         connectivity = c.getSystemService(ConnectivityManager.class);
         audio = c.getSystemService(AudioManager.class);
         WifiManager wm = wifiManager = c.getApplicationContext().getSystemService(WifiManager.class);
@@ -181,10 +192,12 @@ final class Radio {
         launch(this::beaconLoop, "suche");
         launch(this::playLoop, "wiedergabe");
         launch(this::micLoop, "mikrofon");
+        if (!watch) update = new Update(context, this);
     }
 
     void stop() {
         closeLinks();
+        if (update != null) update.close();
         outbox.shutdown();
         running = false;
         connectivity.unregisterNetworkCallback(networkCallback);
@@ -361,7 +374,8 @@ final class Radio {
         List<Contact> out = new ArrayList<>();
         for (Mesh.Node n : nodes) {
             int relays = mesh.relays(n);
-            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel, n.companion));
+            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel, n.companion,
+                    n.versionName, n.version < version));
         }
         out.sort((a, b) -> a.channel != b.channel ? a.channel - b.channel : a.name.compareTo(b.name));
         return out;
@@ -504,6 +518,34 @@ final class Radio {
             // Kein erneuter Versuch: verlorene Pakete werden als kurze Stille wiedergegeben
             lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
         }
+    }
+
+    /** Gehoert die Adresse zu einem Netz, in dem dieses Geraet selbst ist? */
+    boolean isLocal(InetAddress a) {
+        for (Subnet s : subnets) if (s.contains(a)) return true;
+        return false;
+    }
+
+    /** Verbindung zum Laden einer neuen Version, ueber denselben Weg wie der Funk. */
+    Socket dial(Mesh.Node n) throws IOException {
+        Mesh.Link l = mesh.fastLink(n);
+        if (!(l instanceof UdpLink)) throw new IOException("nicht direkt verbunden");
+        InetAddress to = ((UdpLink) l).to;
+        Socket s = new Socket();
+        Network w = wifi;
+        for (Subnet net : subnets) if (w != null && net.wifi && net.contains(to)) {
+            w.bindSocket(s);
+            break;
+        }
+        s.connect(new InetSocketAddress(to, PORT), 8000);
+        return s;
+    }
+
+    /** Neuere Version auf irgendeinem Geraet, auch fuer die Uhr als Hinweis; sonst null. */
+    String newerVersion() {
+        Mesh.Node best = null;
+        for (Mesh.Node n : mesh.all()) if (n.version > (best == null ? version : best.version)) best = n;
+        return best == null ? null : best.versionName;
     }
 
     private static void pause(long ms) {

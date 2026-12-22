@@ -1,6 +1,7 @@
 package de.wlanfunk;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.media.AudioManager;
@@ -11,6 +12,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,6 +22,8 @@ public final class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private RadioPage page;
+    private Installer installer;
+    private boolean installing;
     private boolean meshAllowed = true;
 
     private final Runnable refresh = new Runnable() {
@@ -28,6 +32,7 @@ public final class MainActivity extends Activity {
             setVolumeControlStream(r == null ? AudioManager.STREAM_MUSIC : r.volumeStream());
             RadioService.unlockMic(MainActivity.this);
             page.update();
+            installWhenReady();
             handler.postDelayed(this, 250);
         }
     };
@@ -35,6 +40,8 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         page = new RadioPage(this);
+        installer = new Installer(this);
+        getSystemService(NotificationManager.class).cancel(UpdatedReceiver.ID);
         setContentView(page.view);
         if (state == null) openChannel(getIntent());
     }
@@ -54,6 +61,28 @@ public final class MainActivity extends Activity {
         super.onConfigurationChanged(c);
         page.arrange();
         page.update();
+    }
+
+    /** Holt die neueste Version vom Handy, das sie hat, und installiert sie; auch nach einem Fehlversuch erneut. */
+    void upgrade() {
+        Radio r = RadioService.radio;
+        if (r == null || r.update == null || !installer.allowed()) return;
+        installing = true;
+        Mesh.Node from = r.update.newest();
+        if (r.update.file() == null && from != null) r.update.fetch(from);
+    }
+
+    private void installWhenReady() {
+        Radio r = RadioService.radio;
+        if (!installing || r == null || r.update == null || r.update.state() == Update.State.LOADING) return;
+        installing = false;
+        File apk = r.update.file();
+        if (apk != null) installer.install(apk);
+    }
+
+    @Override protected void onDestroy() {
+        installer.close();
+        super.onDestroy();
     }
 
     void updateSoon() { handler.postDelayed(page::update, 300); }

@@ -136,6 +136,21 @@ public class MeshTest {
         assertTrue(talk(300)[2] > 280);
     }
 
+    @Test public void versionReachesEveryoneAndIgnoresNonsense() {
+        build(3, "0-1", "1-2");
+        net.get(0).setVersion(38, "11.38", false);
+        net.get(1).setVersion(39, "<b>", false);
+        seconds(8);
+        Mesh.Node first = null, second = null;
+        for (Mesh.Node n : net.get(2).all()) {
+            if (n.id == net.get(0).id) first = n;
+            if (n.id == net.get(1).id) second = n;
+        }
+        assertEquals(38, first.version); // ueber ein Relais
+        assertEquals("11.38", first.versionName);
+        assertEquals(0, second.version);
+    }
+
     @Test public void rangeEndsAfterFiveRelays() {
         build(8, "0-1", "1-2", "2-3", "3-4", "4-5", "5-6", "6-7");
         assertEquals("{N1=0, N2=1, N3=2, N4=3, N5=4, N6=5}", seen(0).toString());

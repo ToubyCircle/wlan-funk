@@ -28,7 +28,7 @@ final class RadioPage {
     private final TextView status, contacts, hint, intro;
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
     private final ChatView chat;
-    private final Button main, speaker, off, allow, more;
+    private final Button main, speaker, off, allow, upgrade, more;
 
     RadioPage(MainActivity a) {
         activity = a;
@@ -78,6 +78,15 @@ final class RadioPage {
         allow = Ui.button(a, "Funk ohne WLAN erlauben", 16);
         allow.setOnClickListener(v -> activity.askForMesh());
         top.addView(allow, new LinearLayout.LayoutParams(-1, Ui.dp(a, 48)));
+        upgrade = Ui.button(a, "", 15);
+        upgrade.setOnClickListener(v -> {
+            activity.upgrade();
+            update();
+        });
+        LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-1, -2);
+        up.topMargin = gap;
+        upgrade.setMinHeight(Ui.dp(a, 48));
+        top.addView(upgrade, up);
         chat = new ChatView(a);
         intro = Ui.text(a, 17, Ui.MUTED);
         intro.setGravity(Gravity.CENTER);
@@ -198,6 +207,10 @@ final class RadioPage {
             chooseSensitivity();
             return true;
         });
+        m.getMenu().add("Version").setOnMenuItemClickListener(i -> {
+            showVersions();
+            return true;
+        });
         if (RadioService.radio != null) m.getMenu().add("Diagnose").setOnMenuItemClickListener(i -> {
             showDiagnosis();
             return true;
@@ -231,6 +244,43 @@ final class RadioPage {
                     .append(c.talking ? ", spricht" : "")
                     .append(c.bluetooth ? ", Bluetooth" : c.relays == 0 ? ", direkt" : ", über " + c.relays + " Relais");
         return b.toString();
+    }
+
+    /** Vergleicht die eigene Version mit der aller verbundenen Geraete. */
+    private void showVersions() {
+        StringBuilder b = new StringBuilder("Dieses Handy: ").append(BuildInfo.version(activity));
+        Radio r = RadioService.radio;
+        List<Radio.Contact> list = r == null ? java.util.Collections.emptyList() : r.everyone();
+        boolean outdated = false;
+        for (Radio.Contact c : list) {
+            outdated |= c.outdated && !c.companion;
+            b.append("\n").append(c.name).append(": ").append(c.version.isEmpty() ? "ältere Version" : c.version).append(c.outdated && !c.version.isEmpty() ? " (älter)" : "");
+        }
+        String newer = r == null ? null : r.newerVersion();
+        b.append("\n\n").append(r == null ? "Schalte den Funk ein, um mit anderen Handys zu vergleichen."
+                : list.isEmpty() ? "Kein anderes Handy verbunden." : newer != null ? "Version " + newer + " ist verfügbar."
+                : outdated ? "Du hast die neueste Version. Ältere Handys können sie direkt von dir holen, die Taste dafür erscheint dort von selbst."
+                : "Alle sind auf dem neuesten Stand.");
+        new AlertDialog.Builder(activity).setTitle("Version").setMessage(b).setPositiveButton("Schließen", null).show();
+    }
+
+    /** Taste, sobald ein anderes Handy eine neuere Version hat. */
+    private void updateUpgrade(Radio r) {
+        Update u = r == null ? null : r.update;
+        Mesh.Node from = u == null ? null : u.newest();
+        Update.State state = u == null ? Update.State.NONE : u.state();
+        boolean loading = state == Update.State.LOADING, ready = state == Update.State.READY;
+        Ui.show(upgrade, from != null || loading || ready);
+        if (from == null && !loading && !ready) return;
+        boolean near = loading || ready || u.reachable(from);
+        String text = loading ? "Version " + u.version() + " wird geladen: " + u.percent() + " %"
+                : ready ? "Version " + u.version() + " installieren"
+                : !near ? "Version " + from.versionName + " gibt es bei " + from.name + ". Geht nah zusammen, WLAN muss an sein."
+                : "Version " + from.versionName + " von " + from.name + " holen";
+        if (state == Update.State.FAILED && near) text = u.problem() + "\n" + text;
+        Ui.set(upgrade, text);
+        upgrade.setEnabled(near && !loading);
+        Ui.paint(upgrade, Ui.PANEL, near ? Ui.AMBER : Ui.PANEL);
     }
 
     private void chooseSensitivity() {
@@ -289,6 +339,7 @@ final class RadioPage {
                 : denied ? "Ohne „Standort“ (genau) und „Geräte in der Nähe“ funkt die App nur im gemeinsamen WLAN." : r.hint();
         Ui.show(hint, warning != null);
         Ui.set(hint, warning == null ? "" : warning);
+        updateUpgrade(r);
 
         if (!on) {
             Ui.set(status, "WLAN-Funk");

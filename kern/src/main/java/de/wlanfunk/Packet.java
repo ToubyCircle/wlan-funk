@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 
 /** Ein Funkpaket. origin hat es erzeugt, via hat es zuletzt weitergereicht. */
 final class Packet {
-    static final int BEACON = 1, AUDIO = 2, BYE = 3, CHAT = 4, WANT = 5;
+    static final int BEACON = 1, AUDIO = 2, BYE = 3, CHAT = 4, WANT = 5, VERSION = 6;
     static final int VOICE = 1, SLOW = 2, LIVE = 4; // Merkmale: enthaelt Sprache / lief ueber Bluetooth / gerade geschrieben
     static final int MAX_TTL = 6, HEADER = 20;
     private static final int MAGIC = 0x57464B33; // "WFK3"

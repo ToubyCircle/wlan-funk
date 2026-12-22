@@ -206,7 +206,7 @@ def background():
     phone.shell('am', 'force-stop', 'de.wlanfunk'); time.sleep(2)
     print('START', phone.shell('am', 'start-foreground-service', '-n', 'de.wlanfunk/.RadioService').strip())
     time.sleep(8); check('isForeground=true' in phone.shell('dumpsys', 'activity', 'services', 'de.wlanfunk/.RadioService'), 'Funk startet ohne offene App')
-    phone.start(); check(phone.shows('Sprich einfach los') and phone.shows('Hier: Testgerät'), 'Danach geoeffnete App hat Mikrofon und Funk')
+    phone.start(); check(phone.shows('Sprich einfach los') and phone.shows('1 Handy verbunden'), 'Danach geoeffnete App hat Mikrofon und Funk')
     tap('Funk ausschalten')
 
 phone.install()
