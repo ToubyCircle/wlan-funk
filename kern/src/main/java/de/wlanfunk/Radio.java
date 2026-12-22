@@ -515,12 +515,12 @@ final class Radio {
         // Sonst hoert der Sprachassistent, auch der von Android Auto, waehrend des Funks nur Stille
         if (Build.VERSION.SDK_INT >= 30) b.setPrivacySensitive(false);
         AudioRecord rec = b.build();
-        AcousticEchoCanceler echo = null;
+        AcousticEchoCanceler canceler = null;
         NoiseSuppressor noise = null;
         try {
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("nicht bereit");
-            if (AcousticEchoCanceler.isAvailable()) echo = AcousticEchoCanceler.create(rec.getAudioSessionId());
-            if (echo != null) echo.setEnabled(true);
+            if (AcousticEchoCanceler.isAvailable()) canceler = AcousticEchoCanceler.create(rec.getAudioSessionId());
+            if (canceler != null) canceler.setEnabled(true);
             if (NoiseSuppressor.isAvailable()) noise = NoiseSuppressor.create(rec.getAudioSessionId());
             if (noise != null) noise.setEnabled(true);
             rec.startRecording();
@@ -552,7 +552,7 @@ final class Radio {
             }
         } finally {
             sending = false;
-            if (echo != null) echo.release();
+            if (canceler != null) canceler.release();
             if (noise != null) noise.release();
             rec.release();
         }
