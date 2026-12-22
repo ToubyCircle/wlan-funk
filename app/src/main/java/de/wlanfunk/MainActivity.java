@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         page = new RadioPage(this);
         setContentView(page.view);
         if (state == null) openChannel(getIntent());

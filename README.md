@@ -6,7 +6,9 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 
 1. App auf allen Handys öffnen und „Funk einschalten“ antippen.
 2. Berechtigungen erlauben. Bluetooth, WLAN und Standort einschalten.
-3. Handys auf demselben Kanal finden sich von selbst. Das Mikrofon bleibt an, auch bei ausgeschaltetem Display.
+3. Handys auf demselben Kanal finden sich von selbst. Gesendet wird automatisch, sobald du sprichst (Empfindlichkeit im Menü ⋮). Das läuft auch bei ausgeschaltetem Display.
+
+Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
 Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
 

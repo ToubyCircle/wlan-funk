@@ -3,8 +3,7 @@ package de.wlanfunk;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.media.AudioAttributes;
-import android.media.AudioDeviceCallback;
-import android.media.AudioDeviceInfo;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -34,6 +33,7 @@ import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -101,7 +101,14 @@ final class Radio {
     private final ExecutorService outbox = Executors.newSingleThreadExecutor(); // Senden ist im UI-Thread verboten
     private final List<Thread> threads = new ArrayList<>();
 
-    private volatile boolean running, muted, micFailed;
+    private volatile boolean running, muted, micFailed, sending;
+    private final VoiceGate gate = new VoiceGate();
+    /** Musik wird leiser, solange jemand zu hoeren ist, und danach wieder normal. Im Auto wie eine Navigationsansage. */
+    private final AudioAttributes voice = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+    private final AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(voice).build();
     private volatile NearbyLinks nearby;
     private volatile Direct direct;
     private volatile Network wifi;
@@ -127,11 +134,6 @@ final class Radio {
         }
     };
 
-    private final AudioDeviceCallback deviceCallback = new AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { chooseSpeaker(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { chooseSpeaker(); }
-    };
-
     Radio(Context c, int channel, int author) {
         context = c;
         String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
@@ -150,9 +152,6 @@ final class Radio {
         multicastLock.acquire();
         wifiLock.acquire();
         wakeLock.acquire();
-        audio.setMode(AudioManager.MODE_IN_COMMUNICATION); // aktiviert die Echounterdrueckung
-        audio.registerAudioDeviceCallback(deviceCallback, null);
-        chooseSpeaker();
         connectivity.registerNetworkCallback(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback);
@@ -168,12 +167,9 @@ final class Radio {
         outbox.shutdown();
         running = false;
         connectivity.unregisterNetworkCallback(networkCallback);
-        audio.unregisterAudioDeviceCallback(deviceCallback);
         for (Thread t : threads) t.interrupt();
         threads.clear();
-        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
-        else audio.setSpeakerphoneOn(false);
-        audio.setMode(AudioManager.MODE_NORMAL);
+        audio.abandonAudioFocusRequest(focus);
         multicastLock.release();
         wifiLock.release();
         wakeLock.release();
@@ -218,6 +214,11 @@ final class Radio {
     String hint() { return nearby == null ? null : nearby.hint(); }
 
     void setMuted(boolean m) { muted = m; }
+
+    void setSensitivity(int s) { gate.setSensitivity(s); }
+
+    /** Wird die eigene Stimme gerade gesendet? */
+    boolean sending() { return sending && !muted; }
 
     boolean isMuted() { return muted; }
 
@@ -375,35 +376,12 @@ final class Radio {
 
     // ---- Ton ----
 
-    /** Headset, wenn eines verbunden ist, sonst der laute Lautsprecher. */
-    private void chooseSpeaker() {
-        if (!running) return;
-        if (Build.VERSION.SDK_INT >= 31) {
-            AudioDeviceInfo best = null;
-            for (AudioDeviceInfo d : audio.getAvailableCommunicationDevices()) {
-                int t = d.getType();
-                if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && best == null) best = d;
-                if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-                        || t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET) best = d;
-            }
-            if (best != null) audio.setCommunicationDevice(best);
-        } else {
-            boolean headset = false;
-            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                int t = d.getType();
-                headset |= t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-                        || t == AudioDeviceInfo.TYPE_USB_HEADSET;
-            }
-            audio.setSpeakerphoneOn(!headset);
-        }
-    }
-
     private void micLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         while (running) {
             if (muted) {
                 micFailed = false;
+                sending = false;
                 pause(50);
                 continue;
             }
@@ -438,7 +416,8 @@ final class Radio {
             rec.startRecording();
             short[] frame = new short[Adpcm.FRAME];
             Adpcm coder = new Adpcm();
-            VoiceGate gate = new VoiceGate();
+            // Die letzten 0,2 s vor dem Erkennen mitsenden, sonst fehlt der Anfang des ersten Wortes
+            ArrayDeque<byte[]> before = new ArrayDeque<>();
             while (running && !muted) {
                 for (int got = 0; got < frame.length; ) {
                     int n = rec.read(frame, got, frame.length - got);
@@ -446,9 +425,18 @@ final class Radio {
                     got += n;
                 }
                 micFailed = false;
-                mesh.sound(coder.encode(frame), gate.open(frame));
+                byte[] encoded = coder.encode(frame);
+                sending = gate.open(frame, mesh.hearing());
+                if (sending) {
+                    while (!before.isEmpty()) mesh.sound(before.poll());
+                    mesh.sound(encoded);
+                } else {
+                    before.add(encoded);
+                    if (before.size() > 10) before.poll();
+                }
             }
         } finally {
+            sending = false;
             if (echo != null) echo.release();
             if (noise != null) noise.release();
             rec.release();
@@ -468,12 +456,10 @@ final class Radio {
         }
     }
 
+    /** Spielt ab, was auf dem eigenen Kanal gesprochen wird; nur dann ist die Ausgabe offen. */
     private void play() {
         int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioTrack track = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        AudioTrack track = new AudioTrack.Builder().setAudioAttributes(voice)
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -481,21 +467,42 @@ final class Radio {
                 .setTransferMode(AudioTrack.MODE_STREAM).build();
         int[] mix = new int[Adpcm.FRAME];
         short[] out = new short[Adpcm.FRAME];
+        boolean open = false;
+        long quiet = 0;
         try {
-            track.play();
             while (running) {
                 Arrays.fill(mix, 0);
+                boolean any = false;
                 for (Mesh.Node n : mesh.onChannel()) {
                     short[] f = n.jitter.poll();
-                    if (f != null) for (int i = 0; i < mix.length; i++) mix[i] += f[i];
+                    if (f == null) continue;
+                    any = true;
+                    for (int i = 0; i < mix.length; i++) mix[i] += f[i];
+                }
+                long now = SystemClock.elapsedRealtime();
+                if (any) quiet = now;
+                if (any && !open) {
+                    audio.requestAudioFocus(focus);
+                    track.play();
+                    open = true;
+                } else if (!any && open && now - quiet > 1000) {
+                    track.pause();
+                    track.flush();
+                    audio.abandonAudioFocusRequest(focus);
+                    open = false;
+                }
+                if (!open) {
+                    pause(20); // gibt sonst write() den 20-ms-Takt vor
+                    continue;
                 }
                 for (int i = 0; i < mix.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, mix[i]));
-                // write() blockiert und gibt so den 20-ms-Takt vor
                 int n = track.write(out, 0, out.length);
                 if (n < 0) throw new IllegalStateException("Schreibfehler " + n);
             }
         } finally {
+            if (open) audio.abandonAudioFocusRequest(focus);
             track.release();
         }
     }
+
 }

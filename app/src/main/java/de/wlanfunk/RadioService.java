@@ -33,6 +33,13 @@ public final class RadioService extends Service {
         if (radio != null) radio.setChannel(channel);
     }
 
+    static int sensitivity(Context c) { return prefs(c).getInt("vox", VoiceGate.MEDIUM); }
+
+    static void setSensitivity(Context c, int s) {
+        prefs(c).edit().putInt("vox", s).apply();
+        if (radio != null) radio.setSensitivity(s);
+    }
+
     /** Dauerhafte Kennung, damit eigene Nachrichten auch nach einem Neustart als eigene gelten. */
     private int author() {
         SharedPreferences p = prefs(this);
@@ -45,6 +52,7 @@ public final class RadioService extends Service {
         deleteFile("server.p12"); // Rest des frueheren Browser-Servers
         showNotice();
         Radio r = new Radio(this, channel(this), author());
+        r.setSensitivity(sensitivity(this));
         long started = System.currentTimeMillis();
         // Der nachgeholte Verlauf von frueher meldet sich nicht, wohl aber seither Verpasstes
         r.mesh.arrival = (m, live) -> {

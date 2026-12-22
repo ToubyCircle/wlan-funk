@@ -60,10 +60,34 @@ public class AudioTest {
 
     @Test public void gateOpensForSpeechOnly() {
         VoiceGate g = new VoiceGate();
-        for (int t = 0; t < 100; t++) assertFalse(g.open(tone(t, 100)));
-        assertTrue(g.open(tone(0, 5000)));
-        for (int t = 0; t < 30; t++) assertTrue(g.open(new short[Adpcm.FRAME])); // Nachlauf
-        for (int t = 0; t < 20; t++) g.open(new short[Adpcm.FRAME]);
-        assertFalse(g.open(new short[Adpcm.FRAME]));
+        for (int t = 0; t < 100; t++) assertFalse(g.open(tone(t, 100), false));
+        assertTrue(g.open(tone(0, 5000), false));
+        for (int t = 0; t < 30; t++) assertTrue(g.open(new short[Adpcm.FRAME], false)); // Nachlauf
+        for (int t = 0; t < 20; t++) g.open(new short[Adpcm.FRAME], false);
+        assertFalse(g.open(new short[Adpcm.FRAME], false));
+    }
+
+    @Test public void gateLearnsSteadyNoise() {
+        VoiceGate g = new VoiceGate();
+        int open = 0;
+        for (int t = 0; t < 1000; t++) if (g.open(tone(t, 1500), false)) open++; // etwa Fahrgeraeusch
+        assertTrue("offen " + open, open < 250); // nach rund 4 s gelernt
+        assertTrue(g.open(tone(0, 9000), false));
+    }
+
+    @Test public void sensitivityAndEchoGuard() {
+        VoiceGate low = new VoiceGate(), high = new VoiceGate();
+        low.setSensitivity(VoiceGate.LOW);
+        high.setSensitivity(VoiceGate.HIGH);
+        for (int t = 0; t < 50; t++) {
+            low.open(new short[Adpcm.FRAME], false);
+            high.open(new short[Adpcm.FRAME], false);
+        }
+        assertFalse(low.open(tone(0, 300), false));
+        assertTrue(high.open(tone(0, 300), false));
+        VoiceGate g = new VoiceGate();
+        for (int t = 0; t < 50; t++) g.open(new short[Adpcm.FRAME], true);
+        assertFalse(g.open(tone(0, 400), true)); // Echo der anderen
+        assertTrue(g.open(tone(0, 3000), true)); // deutlich dazwischenreden
     }
 }

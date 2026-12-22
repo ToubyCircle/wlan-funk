@@ -71,12 +71,12 @@ public class MeshTest {
     }
 
     /** Geraet 0 spricht; liefert, wie viele Abschnitte jedes Geraet abspielt. */
-    private int[] talk(int frames, boolean voice) {
+    private int[] talk(int frames) {
         int[] heard = new int[net.size()];
         Adpcm coder = new Adpcm();
         sent = 0;
         for (int t = 0; t < frames; t++, now += 20) {
-            net.get(0).sound(coder.encode(new short[Adpcm.FRAME]), voice);
+            net.get(0).sound(coder.encode(new short[Adpcm.FRAME]));
             deliver();
             if (t % 50 == 49) {
                 now -= 1000;
@@ -91,54 +91,47 @@ public class MeshTest {
     @Test public void chainRelays() {
         build(4, "0-1", "1-2", "2-3");
         assertEquals("{N1=0, N2=1, N3=2}", seen(0).toString());
-        assertTrue(talk(200, true)[3] > 190);
-    }
-
-    @Test public void silenceStaysLocal() {
-        build(3, "0-1", "1-2");
-        int[] h = talk(100, false);
-        assertTrue(h[1] > 90);
-        assertEquals(0, h[2]);
+        assertTrue(talk(200)[3] > 190);
     }
 
     @Test public void relayOnOtherChannelForwardsWithoutHearing() {
         build(3, "0-1", "1-2");
         net.get(1).setChannel(7);
         seconds(2);
-        int[] h = talk(200, true);
+        int[] h = talk(200);
         assertEquals(0, h[1]);
         assertTrue(h[2] > 190);
     }
 
     @Test public void noForwardingWhenAllHearEachOther() {
         build(5, "0-1", "0-2", "0-3", "0-4", "1-2", "1-3", "1-4", "2-3", "2-4", "3-4");
-        talk(100, true);
+        talk(100);
         assertEquals(100 * 4 + 2 * 5 * 4, sent); // Ton plus Kennungen
     }
 
     @Test public void ringDoesNotLoop() {
         build(6, "0-1", "1-2", "2-3", "3-4", "4-5", "0-5");
-        assertTrue(talk(200, true)[3] <= 200);
+        assertTrue(talk(200)[3] <= 200);
         assertTrue("Pakete: " + sent, sent < 200 * 9);
     }
 
     @Test public void secondPathTakesOver() {
         build(4, "0-1", "0-2", "1-3", "2-3");
-        assertTrue(talk(200, true)[3] > 190);
+        assertTrue(talk(200)[3] > 190);
         reach.remove("1-3");
-        assertTrue(talk(300, true)[3] > 285);
+        assertTrue(talk(300)[3] > 285);
     }
 
     @Test public void relaysReplaceLostDirectLink() {
         build(4, "0-1", "0-2", "1-3", "2-3", "0-3");
         reach.remove("0-3");
-        assertTrue(talk(800, true)[3] > 480); // Umschalten dauert bis zu 4 s
+        assertTrue(talk(800)[3] > 480); // Umschalten dauert bis zu 4 s
     }
 
     @Test public void wifiAndBluetoothMix() {
         bluetooth.add("1-2");
         build(3, "0-1", "1-2");
-        assertTrue(talk(300, true)[2] > 280);
+        assertTrue(talk(300)[2] > 280);
     }
 
     @Test public void rangeEndsAfterFiveRelays() {
@@ -149,7 +142,7 @@ public class MeshTest {
     @Test public void toleratesLoss() {
         build(4, "0-1", "1-2", "2-3");
         loss = 0.05;
-        assertTrue(talk(500, true)[3] > 400);
+        assertTrue(talk(500)[3] > 400);
     }
 
     @Test public void departedDeviceDoesNotReappear() {
@@ -307,9 +300,11 @@ public class MeshTest {
         build(3, "0-1", "1-2");
         net.get(2).setChannel(4);
         seconds(2);
-        talk(10, true);
+        talk(10);
         assertTrue(net.get(2).busy(1));
         assertTrue(net.get(0).busy(1));
+        assertTrue(net.get(1).hearing());
+        assertTrue(!net.get(2).hearing()); // anderer Kanal
         assertTrue(!net.get(2).busy(4));
         now += 1000;
         assertTrue(!net.get(2).busy(1));

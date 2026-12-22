@@ -76,6 +76,7 @@ final class Mesh {
     private final Set<Integer> departed = new HashSet<>();
     private final AtomicLongArray talkedOn = new AtomicLongArray(Chat.CHANNELS);
     private final long[] askedAny = new long[Chat.CHANNELS];
+    private volatile long heard = NEVER;
     private volatile int channel;
     private int beaconSeq, soundSeq;
 
@@ -105,6 +106,9 @@ final class Mesh {
     }
 
     /** Wird auf diesem Kanal gerade gesprochen, auch von diesem Geraet? */
+    /** Spricht gerade jemand anderes auf dem eigenen Kanal? */
+    boolean hearing() { return clock.getAsLong() - heard < TALK_HOLD; }
+
     boolean busy(int c) { return clock.getAsLong() - talkedOn.get(c - 1) < TALK_HOLD; }
 
     boolean own(Chat.Message m) { return m.author == author; }
@@ -169,14 +173,11 @@ final class Mesh {
         emit(Packet.BYE, new byte[0], announce);
     }
 
-    /** Stille geht nur an direkte WLAN-Nachbarn, Sprache an alle. */
-    synchronized void sound(byte[] payload, boolean voice) {
-        if (voice) talkedOn.set(channel - 1, clock.getAsLong());
-        Packet p = own(Packet.AUDIO, voice ? Packet.VOICE : 0, soundSeq++, payload);
-        for (Node n : nodes.values()) {
-            Link l = link(n);
-            if (l != null && (voice || !l.slow() && n.channel == channel)) pass(p, l);
-        }
+    /** Sendet einen Abschnitt Sprache; nur waehrend gesprochen wird. */
+    synchronized void sound(byte[] payload) {
+        talkedOn.set(channel - 1, clock.getAsLong());
+        Packet p = own(Packet.AUDIO, Packet.VOICE, soundSeq++, payload);
+        for (Node n : nodes.values()) reply(p, n);
     }
 
     /** Schreibt in den Chat eines Kanals. */
@@ -270,6 +271,7 @@ final class Mesh {
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
             talkedOn.set(p.channel - 1, now);
+            if (p.channel == channel) heard = now;
         }
         if (p.type == Packet.AUDIO && p.channel == channel) {
             origin.jitter.setSlow((p.flags & Packet.SLOW) != 0);

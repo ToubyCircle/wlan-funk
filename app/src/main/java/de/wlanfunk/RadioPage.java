@@ -79,7 +79,7 @@ final class RadioPage {
         view.addView(chat, new LinearLayout.LayoutParams(-1, 0, 1));
         intro = Ui.text(a, 17, Ui.MUTED);
         intro.setGravity(Gravity.CENTER);
-        intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Jedes Handy leitet an weiter entfernte weiter.");
+        intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Gesendet wird nur, wenn du sprichst; Musik läuft nebenher weiter.");
         view.addView(intro, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout controls = new LinearLayout(a);
@@ -117,11 +117,25 @@ final class RadioPage {
 
     private void openMenu() {
         PopupMenu m = new PopupMenu(activity, more);
-        m.getMenu().add("Diagnose").setOnMenuItemClickListener(i -> {
+        m.getMenu().add("Empfindlichkeit der Spracherkennung").setOnMenuItemClickListener(i -> {
+            chooseSensitivity();
+            return true;
+        });
+        if (RadioService.radio != null) m.getMenu().add("Diagnose").setOnMenuItemClickListener(i -> {
             showDiagnosis();
             return true;
         });
         m.show();
+    }
+
+    private void chooseSensitivity() {
+        String[] names = {"Niedrig – nur deutliches Sprechen, für laute Umgebung", "Mittel", "Hoch – auch leises Sprechen"};
+        new AlertDialog.Builder(activity).setTitle("Empfindlichkeit")
+                .setSingleChoiceItems(names, RadioService.sensitivity(activity), (d, which) -> {
+                    RadioService.setSensitivity(activity, which);
+                    d.dismiss();
+                })
+                .setNegativeButton("Abbrechen", null).show();
     }
 
     private void showDiagnosis() {
@@ -140,7 +154,6 @@ final class RadioPage {
         Ui.show(chat, on);
         Ui.show(intro, !on);
         Ui.show(off, on);
-        Ui.show(more, on);
         if (on) chat.update(r, channel);
         for (int i = 0; i < tiles.length; i++) {
             int c = i + 1;
@@ -163,11 +176,14 @@ final class RadioPage {
             main.setContentDescription(null);
             return;
         }
-        int color = r.isMuted() ? Ui.RED : Ui.GREEN;
-        Ui.paint(main, color, color);
-        main.setTextColor(r.isMuted() ? Ui.TEXT : Ui.DARK);
-        Ui.set(main, r.isMuted() ? "Du bist stumm" : "Mikrofon ist an");
-        main.setContentDescription(r.isMuted() ? "Du bist stumm, zum Einschalten antippen" : "Mikrofon ist an, zum Stummschalten antippen");
+        boolean sending = r.sending();
+        if (r.isMuted()) Ui.paint(main, Ui.RED, Ui.RED);
+        else if (sending) Ui.paint(main, Ui.GREEN, Ui.GREEN);
+        else Ui.paint(main, Ui.PANEL, Ui.GREEN);
+        main.setTextColor(sending ? Ui.DARK : Ui.TEXT);
+        Ui.set(main, r.isMuted() ? "Du bist stumm" : sending ? "Du sendest" : "Sprich einfach los");
+        main.setContentDescription(r.isMuted() ? "Du bist stumm, zum Einschalten antippen"
+                : "Mikrofon ist an und sendet, sobald du sprichst. Zum Stummschalten antippen");
 
         List<Radio.Contact> list = r.contacts();
         int others = r.mesh.onOtherChannels(), all = list.size() + others;
