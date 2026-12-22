@@ -82,6 +82,7 @@ final class RadioPage {
         intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Gesendet wird nur, wenn du sprichst; Musik läuft nebenher weiter.");
 
         controls = new LinearLayout(a);
+        controls.setBaselineAligned(false); // sonst verschiebt das groessere Lautsprecher-Symbol die Tasten
         main = Ui.button(a, "", 18);
         main.setOnClickListener(v -> {
             Radio r = RadioService.radio;
@@ -141,7 +142,7 @@ final class RadioPage {
         }
         view.setOrientation(LinearLayout.HORIZONTAL);
         ScrollView scroll = new ScrollView(activity);
-        scroll.addView(top);
+        scroll.addView(top, new FrameLayout.LayoutParams(-1, -2));
         LinearLayout left = new LinearLayout(activity);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -150,8 +151,9 @@ final class RadioPage {
         boolean halves = width < VERY_WIDE;
         view.addView(left, halves ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(Ui.dp(activity, 400), -1));
         FrameLayout right = new FrameLayout(activity);
-        right.addView(chat);
-        right.addView(intro);
+        // Masse ausdruecklich setzen: aus der schmalen Ansicht kaeme sonst die Hoehe 0 mit
+        right.addView(chat, new FrameLayout.LayoutParams(-1, -1));
+        right.addView(intro, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, -1, 1);
         rp.leftMargin = Ui.dp(activity, 32);
         view.addView(right, rp);

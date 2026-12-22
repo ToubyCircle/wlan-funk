@@ -36,6 +36,7 @@ final class ChannelTile extends LinearLayout {
         Ui.set(number, channel + (messages > 0 ? " •" : ""));
         number.setTextColor(busy ? Ui.DARK : unread > 0 ? Ui.AMBER : Ui.TEXT);
         Ui.set(label, busy ? "sendet" : unread > 0 ? unread + " neu" : messages > 0 ? messages + " Nachr." : "");
+        Ui.show(label, label.length() > 0); // ohne Text steht die Zahl genau in der Mitte
         label.setTextColor(busy ? Ui.DARK : unread > 0 ? Ui.AMBER : Ui.MUTED);
         String d = "Kanal " + channel + (selected ? ", gewählt" : "") + (busy ? ", es wird gesendet" : "")
                 + (messages > 0 ? ", " + messages + (messages == 1 ? " Nachricht" : " Nachrichten") : "") + (unread > 0 ? ", " + unread + " neu" : "");

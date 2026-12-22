@@ -63,6 +63,7 @@ final class ChatView extends LinearLayout {
 
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.BOTTOM);
+        row.setBaselineAligned(false);
         row.addView(input, new LayoutParams(0, -2, 1));
         LayoutParams lp = new LayoutParams(-2, Ui.dp(c, 48));
         lp.leftMargin = Ui.dp(c, 8);

@@ -128,6 +128,11 @@ def notices():
 def layouts():
     """Verschiedene Displays, mit Bildschirmfotos zum Ansehen."""
     where = lambda part: next((b for t, b in phone.screen() if part in t), None)
+    def row_ok(name, density):
+        """Die drei Tasten unten: gleich hoch, auf einer Linie, nicht abgeschnitten."""
+        row = [where(t) for t in ('Mikrofon ist an', 'Lautsprecher ist', 'Funk ausschalten')]
+        full = 64 * density / 160
+        check(all(row) and len({(b[1], b[3]) for b in row}) == 1 and abs(row[0][3] - row[0][1] - full) <= 2, f'Tasten {name} vollstaendig {row}')
     for name, size, density, wide in (('handy', '1080x2340', 420, False), ('foldable', '1812x2176', 380, True),
                                       ('handy-quer', '2340x1080', 420, True), ('tablet', '2560x1600', 280, True)):
         phone.shell('wm', 'size', size); phone.shell('wm', 'density', str(density)); time.sleep(6)
@@ -135,6 +140,14 @@ def layouts():
         fits = bool(tile and field and button) and (field[0] >= tile[2] if wide else field[1] >= tile[3])
         check(fits, f'Layout {name}: Kacheln {tile}, Eingabe {field}, Taste {button}')
         phone.photo(name)
+        row_ok(name, density)
+    # Auf- und Zuklappen bei gleicher Pixeldichte: die App laeuft weiter und muss sich selbst neu anordnen
+    phone.shell('wm', 'density', '420')
+    for step, size, wide in (('zu', '1080x2340', False), ('aufgeklappt', '2212x1670', True), ('zugeklappt', '1080x2340', False), ('wieder auf', '2212x1670', True)):
+        phone.shell('wm', 'size', size); time.sleep(5)
+        tile, field, empty = where('Kanal 4'), where('Nachricht an'), where('Hallo-Mesh')
+        check(bool(tile and field and empty) and (field[0] >= tile[2] if wide else field[1] >= tile[3]), f'Klappen {step}: Eingabe {field}, Nachricht {empty}')
+        row_ok(step, 420)
     phone.shell('wm', 'size', 'reset'); phone.shell('wm', 'density', 'reset'); time.sleep(5)
     check(phone.shows('Hier: Testgerät'), 'Zurueck auf kleines Display')
 
