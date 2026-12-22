@@ -54,7 +54,20 @@ def inside_circle(part):
 watch.install()
 size = int(re.search(r'(\d+)x', watch.shell('wm', 'size'))[1])
 print('Display', size, watch.shell('wm', 'density').strip())
-watch.start()
+# Die Uhr ginge sonst nach Sekunden in den Ruhezustand und zeigte das Zifferblatt
+for args in (('system', 'screen_off_timeout', '1800000'), ('global', 'ambient_enabled', '0'), ('secure', 'doze_always_on', '0')):
+    watch.shell('settings', 'put', *args)
+watch.shell('svc', 'power', 'stayon', 'true')
+
+def front():
+    """Holt die App nach vorn."""
+    for _ in range(8):
+        watch.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); watch.start(); time.sleep(4)
+        if 'Kanal' in watch.text(): return
+    print('App kommt nicht nach vorn:', watch.shell('dumpsys', 'activity', 'activities')[:1500])
+
+time.sleep(20)
+front()
 watch.adb('emu', 'redir', 'add', 'udp:47475:47474')
 try:
     check(watch.shows('Einschalten', 40), 'Uhren-App startet')
@@ -87,7 +100,7 @@ try:
     print('UI', watch.text())
     top()
     watch.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(15)
-    watch.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); time.sleep(3); watch.start(); time.sleep(3)
+    front()
     check(watch.shows('Kanal 3 ·'), 'Laeuft bei dunklem Display weiter')
     top(); watch.tap('Funk ausschalten'); check(watch.shows('Einschalten'), 'Ausschalten')
 except Exception as e:
