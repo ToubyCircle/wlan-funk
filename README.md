@@ -36,13 +36,13 @@ Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es
 
 **Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen dafür in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
 
+Auf Tablets, aufgeklappten Foldables und im Querformat steht die Bedienung links und der Chat rechts.
+
 ## Neue Versionen
 
 Hat ein anderes Handy eine neuere App, erscheint die Taste „Version … holen“. Sie lädt die App direkt von diesem Handy über Wi-Fi Direct oder WLAN, ohne Internet, und Android fragt vor der Installation nach. Angenommen wird nur eine neuere App mit demselben Schlüssel (`Update.java`). Menü ⋮ → Version vergleicht alle Geräte. Danach App öffnen und Funk wieder einschalten.
 
-Die Versionsprüfung gibt es seit 11.39 oder neuer; ältere Apps müssen einmal von Hand aktualisiert werden. Die Uhren-App meldet nur, dass sie veraltet ist.
-
-Auf Tablets, aufgeklappten Foldables und im Querformat steht die Bedienung links und der Chat rechts.
+Die Versionsprüfung gibt es seit 11.40; ältere Apps müssen einmal von Hand aktualisiert werden. Die Uhren-App meldet nur, dass sie veraltet ist.
 
 ## Uhr (Wear OS 3 oder neuer)
 

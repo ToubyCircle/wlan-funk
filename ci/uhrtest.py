@@ -73,7 +73,15 @@ def front():
     print('App kommt nicht nach vorn:', watch.shell('dumpsys', 'activity', 'activities')[:1500])
 
 time.sleep(20)
-network('vor dem Start')
+for _ in range(3):
+    if network('vor dem Start'): break
+    # Die virtuelle Uhr startet manchmal ganz ohne Netz, schon bevor die App laeuft
+    print('Uhr ohne Netz, Neustart')
+    watch.adb('reboot'); time.sleep(20); watch.adb('wait-for-device', timeout=180)
+    for _ in range(90):
+        if watch.shell('getprop', 'sys.boot_completed').strip() == '1': break
+        time.sleep(2)
+    time.sleep(40); watch.shell('svc', 'power', 'stayon', 'true')
 front()
 watch.adb('emu', 'redir', 'add', 'udp:47475:47474')
 try:
@@ -85,9 +93,6 @@ try:
     for _ in range(12):
         if network('warten'): break
         time.sleep(5)
-    else:  # die virtuelle Uhr verbindet sich manchmal von selbst gar nicht, auch ohne die App
-        print('NETZ gespeichert:', watch.shell('cmd', 'wifi', 'list-networks'), 'gefunden:', watch.shell('cmd', 'wifi', 'list-scan-results'))
-        print('NETZ von Hand verbunden:', watch.shell('cmd', 'wifi', 'connect-network', 'AndroidWifi', 'open')); time.sleep(15)
     check(bool(network('bereit')), 'Uhr hat ohne Handy ein Netz')
     threading.Thread(target=beacon, daemon=True).start()
     check(watch.shows('1 hier', 20) and 'im WLAN' in watch.text(), 'Findet das Handy ohne Vermittlung, eigenstaendig')
