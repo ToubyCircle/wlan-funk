@@ -6,19 +6,23 @@ import android.content.ClipboardManager;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
 
-/** Die Oberflaeche: Kanalkacheln, Chat und Mikrofon. */
+/** Die Oberflaeche: Kanalkacheln, Chat und Mikrofon. Auf breiten Displays steht die Bedienung links und der Chat rechts. */
 final class RadioPage {
-    private static final int COLUMNS = 4;
+    private static final int COLUMNS = 4, WIDE = 600, VERY_WIDE = 900; // Breite in dp
     private final MainActivity activity;
     final LinearLayout view;
-    private final LinearLayout top;
+    private final LinearLayout top, controls;
+    private boolean wide;
     private final TextView status, contacts, hint, intro;
     private final ChannelTile[] tiles = new ChannelTile[Chat.CHANNELS];
     private final ChatView chat;
@@ -27,7 +31,6 @@ final class RadioPage {
     RadioPage(MainActivity a) {
         activity = a;
         view = new LinearLayout(a);
-        view.setOrientation(LinearLayout.VERTICAL);
         int side = Ui.dp(a, 16);
         view.setPadding(side, Ui.dp(a, 8), side, side);
 
@@ -66,7 +69,6 @@ final class RadioPage {
         }
         contacts = Ui.text(a, 15, Ui.MUTED);
         contacts.setPadding(0, gap, 0, 0);
-        contacts.setMaxLines(3);
         top.addView(contacts);
         hint = Ui.text(a, 15, Ui.AMBER);
         hint.setPadding(0, gap, 0, gap);
@@ -74,16 +76,12 @@ final class RadioPage {
         allow = Ui.button(a, "Funk ohne WLAN erlauben", 16);
         allow.setOnClickListener(v -> activity.askForMesh());
         top.addView(allow, new LinearLayout.LayoutParams(-1, Ui.dp(a, 48)));
-        view.addView(top);
-
         chat = new ChatView(a);
-        view.addView(chat, new LinearLayout.LayoutParams(-1, 0, 1));
         intro = Ui.text(a, 17, Ui.MUTED);
         intro.setGravity(Gravity.CENTER);
         intro.setText("Findet andere Handys mit dieser App von selbst, mit oder ohne WLAN. Gesendet wird nur, wenn du sprichst; Musik läuft nebenher weiter.");
-        view.addView(intro, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout controls = new LinearLayout(a);
+        controls = new LinearLayout(a);
         main = Ui.button(a, "", 18);
         main.setOnClickListener(v -> {
             Radio r = RadioService.radio;
@@ -109,19 +107,54 @@ final class RadioPage {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, 72), Ui.dp(a, 64));
         lp.leftMargin = Ui.dp(a, 8);
         controls.addView(off, lp);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
-        cp.topMargin = Ui.dp(a, 8);
-        view.addView(controls, cp);
+        controls.setPadding(0, Ui.dp(a, 8), 0, 0);
+        arrange();
 
         // Bei offener Tastatur bleibt sonst kein Platz fuer den Chat
         view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            boolean tight = b - t < Ui.dp(a, 440) && chat.keyboardOpen();
+            boolean tight = !wide && b - t < Ui.dp(a, 440) && chat.keyboardOpen();
             if (tight == (top.getVisibility() == View.GONE)) return;
             v.post(() -> {
                 Ui.show(top, !tight);
                 Ui.show(controls, !tight);
             });
         });
+    }
+
+    /** Ordnet alles passend zur Breite an; auch nach Drehen, Aufklappen oder im geteilten Bildschirm. */
+    void arrange() {
+        int width = activity.getResources().getConfiguration().screenWidthDp;
+        wide = width >= WIDE;
+        for (View v : new View[]{top, chat, intro, controls})
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+        view.removeAllViews();
+        Ui.show(top, true);
+        Ui.show(controls, true);
+        contacts.setMaxLines(wide ? Integer.MAX_VALUE : 3);
+        if (!wide) {
+            view.setOrientation(LinearLayout.VERTICAL);
+            view.addView(top, new LinearLayout.LayoutParams(-1, -2));
+            view.addView(chat, new LinearLayout.LayoutParams(-1, 0, 1));
+            view.addView(intro, new LinearLayout.LayoutParams(-1, 0, 1));
+            view.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+            return;
+        }
+        view.setOrientation(LinearLayout.HORIZONTAL);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(top);
+        LinearLayout left = new LinearLayout(activity);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        left.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        // Gleich breite Haelften: Bei aufgeklappten Geraeten liegt der Falz so genau dazwischen
+        boolean halves = width < VERY_WIDE;
+        view.addView(left, halves ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(Ui.dp(activity, 400), -1));
+        FrameLayout right = new FrameLayout(activity);
+        right.addView(chat);
+        right.addView(intro);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, -1, 1);
+        rp.leftMargin = Ui.dp(activity, 32);
+        view.addView(right, rp);
     }
 
     private void openMenu() {
@@ -142,11 +175,13 @@ final class RadioPage {
     }
 
     private AlertDialog everyone;
+    private String everyoneShown;
 
     /** Liste aller verbundenen Geraete; aktualisiert sich, solange sie offen ist. */
     private void showEveryone() {
         if (RadioService.radio == null) return;
-        everyone = new AlertDialog.Builder(activity).setTitle("Alle Teilnehmer").setMessage(everyoneText())
+        everyoneShown = everyoneText();
+        everyone = new AlertDialog.Builder(activity).setTitle("Alle Teilnehmer").setMessage(everyoneShown)
                 .setPositiveButton("Schließen", null).create();
         everyone.setOnDismissListener(d -> everyone = null);
         everyone.show();
@@ -187,7 +222,11 @@ final class RadioPage {
     }
 
     void update() {
-        if (everyone != null) everyone.setMessage(everyoneText());
+        if (everyone != null) {
+            String now = everyoneText();
+            if (!now.equals(everyoneShown)) everyone.setMessage(now);
+            everyoneShown = now;
+        }
         Radio r = RadioService.radio;
         boolean on = r != null;
         int channel = RadioService.channel(activity);
@@ -235,6 +274,11 @@ final class RadioPage {
         int others = r.mesh.onOtherChannels(), all = list.size() + others;
         Ui.set(status, (all == 0 ? "Suche andere Handys …" : (all == 1 ? "1 Handy verbunden" : all + " Handys verbunden") + " ›")
                 + (silent ? " · Ton aus" : ""));
+        if (wide) { // genug Platz fuer die ganze Liste
+            Ui.set(contacts, all == 0 ? "" : everyoneText());
+            Ui.show(contacts, all > 0);
+            return;
+        }
         StringBuilder b = new StringBuilder();
         for (Radio.Contact c : list)
             b.append(b.length() == 0 ? "Hier: " : ", ").append(c.name).append(c.talking ? " spricht" : "")

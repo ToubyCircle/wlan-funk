@@ -2,6 +2,7 @@ package de.wlanfunk;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -47,6 +48,12 @@ public final class MainActivity extends Activity {
     private void openChannel(Intent intent) {
         int channel = intent.getIntExtra(CHANNEL, 0);
         if (channel >= 1 && channel <= Chat.CHANNELS) RadioService.setChannel(this, channel);
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        page.arrange();
+        page.update();
     }
 
     void updateSoon() { handler.postDelayed(page::update, 300); }

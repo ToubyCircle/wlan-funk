@@ -47,9 +47,13 @@ def rate(packets):
     """Pakete pro Sekunde nach Zeitstempel, unabhaengig von der Startzeit des Mitlesers."""
     return (len(packets) - 1) / (packets[-1][0] - packets[0][0]) if len(packets) > 10 else 0
 
+spoken = 0  # Laufnummern steigen wie bei einem echten Geraet immer weiter
+
 def tone(seconds):
-    for i in range(int(seconds * 50)):
-        sock.sendto(packet(2, i, b'\0\0\x30' + bytes([0x33, 0xBB] * 80), flags=1), ('127.0.0.1', 47475))
+    global spoken
+    for _ in range(int(seconds * 50)):
+        spoken += 1
+        sock.sendto(packet(2, spoken, b'\0\0\x30' + bytes([0x33, 0xBB] * 80), flags=1), ('127.0.0.1', 47475))
         time.sleep(0.02)
 
 def radio():
@@ -82,7 +86,7 @@ def radio():
     tap('Kanal 1'); check(phone.shows('Hier: Testgerät'), 'Zurueck auf Kanal 1')
     far = True; check(phone.shows('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar')
     tap('Handys verbunden'); check(phone.shows('Testgerät – Kanal 1 (deiner), direkt') and phone.shows('Ferngeraet – Kanal 1 (deiner), über 1 Relais'), 'Liste aller Teilnehmer')
-    tap('Schließen'); far = False
+    phone.shell('input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); far = False
     phone.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
     n = len(count(1, 4)); check(n >= 3, f'Display aus: Funk laeuft weiter ({n} Kennungen in 4 s)')
     phone.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); phone.shell('wm', 'dismiss-keyguard'); time.sleep(2)
@@ -121,6 +125,19 @@ def notices():
     tap('Kanal 5'); check(phone.shows('Bin-gleich-da'), 'Antwort steht im Chat'); time.sleep(1)
     check(not posted(), f'Oeffnen des Kanals entfernt die Benachrichtigung {posted()}')
 
+def layouts():
+    """Verschiedene Displays, mit Bildschirmfotos zum Ansehen."""
+    where = lambda part: next((b for t, b in phone.screen() if part in t), None)
+    for name, size, density, wide in (('handy', '1080x2340', 420, False), ('foldable', '1812x2176', 380, True),
+                                      ('handy-quer', '2340x1080', 420, True), ('tablet', '2560x1600', 280, True)):
+        phone.shell('wm', 'size', size); phone.shell('wm', 'density', str(density)); time.sleep(6)
+        tile, field, button = where('Kanal 4'), where('Nachricht an'), where('Mikrofon ist an')
+        fits = bool(tile and field and button) and (field[0] >= tile[2] if wide else field[1] >= tile[3])
+        check(fits, f'Layout {name}: Kacheln {tile}, Eingabe {field}, Taste {button}')
+        phone.photo(name)
+    phone.shell('wm', 'size', 'reset'); phone.shell('wm', 'density', 'reset'); time.sleep(5)
+    check(phone.shows('Hier: Testgerät'), 'Zurueck auf kleines Display')
+
 def chat():
     tap('Funk einschalten'); check(phone.shows('Hier: Testgerät', 20), 'Erneut einschalten')
     check(phone.shows('Noch keine Nachrichten auf Kanal 1'), 'Leerer Chat')
@@ -134,6 +151,7 @@ def chat():
     threading.Timer(2, lambda: [sock.sendto(packet(5, 0, bytes([c])), ('127.0.0.1', 47475)) for c in (1, 3)]).start()
     sent = [p[2][22:].decode(errors='replace') for p in count(4, 6)]
     check(any('Hallo-Mesh' in m for m in sent) and any('Nachtrag' in m for m in sent), f'Verlauf wird weitergegeben {sent}')
+    layouts()
     notices()
     tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
 

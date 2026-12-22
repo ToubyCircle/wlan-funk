@@ -127,6 +127,7 @@ final class ChatView extends LinearLayout {
         head.setText(own ? time : m.name + " · " + time);
         TextView text = Ui.text(c, 16, Ui.TEXT);
         text.setText(m.text);
+        text.setMaxWidth(Ui.dp(c, 480)); // auf Tablets sonst schwer lesbar lang
         text.setTextIsSelectable(true);
         b.addView(head);
         b.addView(text);

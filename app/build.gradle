@@ -31,8 +31,8 @@ android {
     }
     lint {
         textReport true
-        // Bewusst so: feste Hochkant-Ansicht, deutsche Texte im Code, Versionen werden von Hand angehoben
-        disable 'LockedOrientationActivity', 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
+        // Bewusst so: deutsche Texte im Code, Versionen werden von Hand angehoben
+        disable 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
     }
     testOptions {
         unitTests.includeAndroidResources = true

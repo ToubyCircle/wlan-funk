@@ -40,6 +40,9 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 34, target: google_apis, arch: x86_64, script: 'python3 -u ci/${{ matrix.test }}.py' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'bilder-${{ matrix.test }}', path: 'bild-*.png', if-no-files-found: ignore }
 
   veroeffentlichen:
     needs: emulator

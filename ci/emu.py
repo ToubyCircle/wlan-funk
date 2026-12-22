@@ -36,6 +36,10 @@ class Device:
             time.sleep(1)
         return []
 
+    def photo(self, name):
+        with open(f'bild-{name}.png', 'wb') as f:
+            subprocess.run(['adb', '-s', self.serial, 'exec-out', 'screencap', '-p'], stdout=f, timeout=60)
+
     def text(self): return ' | '.join(t.replace('\n', ' ') for t, _ in self.screen())
 
     def shows(self, part, seconds=12):
