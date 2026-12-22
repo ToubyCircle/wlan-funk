@@ -78,6 +78,8 @@ public final class WatchActivity extends Activity {
             lp.setMargins(b == off ? Ui.dp(this, 6) : 0, 0, 0, 0);
             controls.addView(b, lp);
         }
+        int inset = d.widthPixels * 12 / 100; // liegt am unteren Rand, dort ist das runde Display schmaler
+        controls.setPadding(inset, 0, inset, 0);
         page.addView(controls, below(6));
         write = button("Nachricht", 48, v -> askForText());
 
