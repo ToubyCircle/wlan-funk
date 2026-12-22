@@ -59,6 +59,12 @@ for args in (('system', 'screen_off_timeout', '1800000'), ('global', 'ambient_en
     watch.shell('settings', 'put', *args)
 watch.shell('svc', 'power', 'stayon', 'true')
 
+def network(when):
+    """Netzzustand der Uhr; Wear OS schaltet WLAN von sich aus ab, wenn es niemand braucht."""
+    addresses = re.findall(r'\d+: (\S+) +inet ([\d.]+)', watch.shell('ip', '-4', '-o', 'addr'))
+    print('NETZ', when, addresses, '|', ' '.join(watch.shell('cmd', 'wifi', 'status').split())[:300], flush=True)
+    return [a for a in addresses if a[0] != 'lo']
+
 def front():
     """Holt die App nach vorn."""
     for _ in range(8):
@@ -67,6 +73,7 @@ def front():
     print('App kommt nicht nach vorn:', watch.shell('dumpsys', 'activity', 'activities')[:1500])
 
 time.sleep(20)
+network('vor dem Start')
 front()
 watch.adb('emu', 'redir', 'add', 'udp:47475:47474')
 try:
@@ -74,6 +81,11 @@ try:
     ok, b = inside_circle('Einschalten'); check(ok, f'Einschalten passt ins runde Display {b}')
     watch.tap('Einschalten')
     check(watch.shows('Mikrofon ist an', 20), 'Funk laeuft auf der Uhr')
+    network('nach dem Einschalten')
+    for _ in range(12):
+        if network('warten'): break
+        time.sleep(5)
+    check(bool(network('bereit')), 'Uhr hat ohne Handy ein Netz')
     threading.Thread(target=beacon, daemon=True).start()
     check(watch.shows('1 hier', 20) and 'im WLAN' in watch.text(), 'Findet das Handy ohne Vermittlung, eigenstaendig')
     for part in ('Mikrofon ist an', 'Lautsprecher ist', 'Funk ausschalten'):

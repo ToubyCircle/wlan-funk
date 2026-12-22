@@ -98,6 +98,7 @@ final class Radio {
     private final Map<InetAddress, UdpLink> udpLinks = new ConcurrentHashMap<>();
     private final ConnectivityManager connectivity;
     private final AudioManager audio;
+    private final WifiManager wifiManager;
     private final WifiManager.MulticastLock multicastLock;
     private final WifiManager.WifiLock wifiLock;
     private final PowerManager.WakeLock wakeLock;
@@ -142,7 +143,7 @@ final class Radio {
     };
 
     /** Haelt auf der Uhr das WLAN an, solange das Handy nicht da ist. */
-    private ConnectivityManager.NetworkCallback wifiRequest;
+    private volatile ConnectivityManager.NetworkCallback wifiRequest;
     private long lonely;
 
     Radio(Context c, int channel, int author) {
@@ -155,7 +156,7 @@ final class Radio {
                 SystemClock::elapsedRealtime);
         connectivity = c.getSystemService(ConnectivityManager.class);
         audio = c.getSystemService(AudioManager.class);
-        WifiManager wm = c.getApplicationContext().getSystemService(WifiManager.class);
+        WifiManager wm = wifiManager = c.getApplicationContext().getSystemService(WifiManager.class);
         multicastLock = wm.createMulticastLock("wlanfunk");
         wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "wlanfunk:radio");
         wakeLock = c.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wlanfunk:radio");
@@ -262,7 +263,7 @@ final class Radio {
         PairLinks p = pair;
         if (mesh.paired()) return "über Handy";
         if (mesh.hasAnyFastLink()) return "im WLAN";
-        return p != null && p.otherIsOff() ? "Funk am Handy ist aus" : wifi != null ? "WLAN, sucht …" : "sucht …";
+        return p != null && p.otherIsOff() ? "Funk am Handy ist aus" : !wifiManager.isWifiEnabled() ? "WLAN ist aus" : wifi != null ? "WLAN, sucht …" : "sucht …";
     }
 
     /** Nur Uhr: WLAN kostet viel Akku, deshalb erst nach 10 s ohne Handy einschalten. */
@@ -271,6 +272,7 @@ final class Radio {
         if (mesh.paired()) lonely = now;
         boolean want = now - lonely > 10_000;
         if (want && wifiRequest == null) {
+            Log.i("wlanfunk", "WLAN angefordert, kein Handy da");
             wifiRequest = new ConnectivityManager.NetworkCallback();
             connectivity.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), wifiRequest);
@@ -417,7 +419,8 @@ final class Radio {
         StringBuilder b = new StringBuilder();
         b.append("App ").append(BuildInfo.version(context)).append(", Android ").append(Build.VERSION.RELEASE)
                 .append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
-        b.append("WLAN: ").append(wifi == null ? "nicht verbunden" : wifiName).append('\n');
+        b.append("WLAN: ").append(!wifiManager.isWifiEnabled() ? "ausgeschaltet" : wifi == null ? "nicht verbunden" : wifiName)
+                .append(wifiRequest != null ? ", angefordert" : "").append('\n');
         for (Subnet s : subnets) b.append("Netz ").append(s.name).append(": ").append(s.text).append('\n');
         b.append("Gesendet ").append(sent).append(", empfangen WLAN ").append(wifiIn).append(", direkt ").append(localIn)
                 .append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
