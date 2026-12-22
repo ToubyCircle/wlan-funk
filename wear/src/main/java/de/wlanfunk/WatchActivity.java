@@ -8,6 +8,7 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
@@ -36,6 +37,7 @@ public final class WatchActivity extends Activity {
     private Button main, speaker, write, mode, level, diagnosis;
     private TalkTouch touch;
     private boolean diagnosing;
+    private long diagnosed;
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -122,6 +124,7 @@ public final class WatchActivity extends Activity {
         });
         diagnosis = button("Diagnose", 48, v -> {
             diagnosing = !diagnosing;
+            diagnosed = 0;
             update();
         });
         details = text(12, Ui.MUTED);
@@ -219,7 +222,12 @@ public final class WatchActivity extends Activity {
             r.mesh.chat.markRead(channel);
             ChatNotices.cancel(this, channel);
         }
-        if (diagnosing) Ui.set(details, r.diagnosis());
+        // Selten genug, um es in Ruhe lesen oder vorlesen lassen zu koennen
+        long now = SystemClock.elapsedRealtime();
+        if (diagnosing && now - diagnosed > 3000) {
+            diagnosed = now;
+            Ui.set(details, r.diagnosis());
+        }
     }
 
     // ---- Einschalten ----
