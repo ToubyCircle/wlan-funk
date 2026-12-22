@@ -17,8 +17,12 @@ final class CarChannels extends Screen {
 
     private int limit() {
         CarContext c = getCarContext();
-        if (c.getCarAppApiLevel() < CarAppApiLevels.LEVEL_2) return 6;
-        return c.getCarService(ConstraintManager.class).getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST);
+        try {
+            if (c.getCarAppApiLevel() < CarAppApiLevels.LEVEL_2) return 6;
+            return c.getCarService(ConstraintManager.class).getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST);
+        } catch (IllegalStateException e) {
+            return 6; // Verbindung zum Auto noch nicht vollstaendig; 6 Zeilen zeigt jedes Auto
+        }
     }
 
     @NonNull @Override public Template onGetTemplate() {
