@@ -28,6 +28,8 @@ Jeder der 8 Kanäle ist zugleich ein Gruppenchat. Jedes eingeschaltete Handy spe
 
 Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es wird gesprochen, Punkt = enthält Nachrichten, gelb = ungelesen.
 
+**Android Auto:** Die App erscheint auf dem Autodisplay mit Senden ein/aus, Kanalwahl und den vier neuesten Nachrichten des Kanals.
+
 **Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen dafür in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
 
 ## Technik

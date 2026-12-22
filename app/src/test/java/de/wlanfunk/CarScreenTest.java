@@ -1,0 +1,75 @@
+package de.wlanfunk;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import androidx.car.app.model.ListTemplate;
+import androidx.car.app.model.Row;
+import androidx.car.app.model.SectionedItemList;
+import androidx.car.app.testing.TestCarContext;
+import androidx.test.core.app.ApplicationProvider;
+
+import org.junit.After;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Prueft die Ansicht fuer Android Auto ohne Auto: Inhalt und gleichbleibende Zeilenzahl. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+public class CarScreenTest {
+    private final TestCarContext car = TestCarContext.createCarContext(ApplicationProvider.getApplicationContext());
+
+    @After public void off() { RadioService.radio = null; }
+
+    private List<String> rows() {
+        ListTemplate t = (ListTemplate) new CarScreen(car).onGetTemplate();
+        List<String> out = new ArrayList<>();
+        for (SectionedItemList s : t.getSectionedLists()) {
+            out.add("# " + s.getHeader());
+            for (Object o : s.getItemList().getItems()) {
+                Row r = (Row) o;
+                out.add(r.getTitle() + (r.getTexts().isEmpty() ? "" : " | " + r.getTexts().get(0))
+                        + (r.getToggle() == null ? "" : r.getToggle().isChecked() ? " [an]" : " [aus]"));
+            }
+        }
+        return out;
+    }
+
+    @Test public void radioOff() {
+        List<String> rows = rows();
+        assertEquals("Funk ist aus | Antippen zum Einschalten", rows.get(1));
+        assertEquals(2 + 2 + CarScreen.MESSAGES, rows.size());
+    }
+
+    @Test public void showsToggleChannelAndNewestMessages() {
+        Radio r = new Radio(car, 1, 42);
+        RadioService.radio = r;
+        RadioService.setChannel(car, 3);
+        int before = rows().size();
+        for (int i = 1; i <= 6; i++) r.mesh.write(3, "Nachricht " + i, 1000 + i);
+        List<String> rows = rows();
+        assertEquals(before, rows.size());
+        assertEquals("Senden | An – sendet, sobald du sprichst [an]", rows.get(1));
+        assertEquals("Kanal 3 | Sonst niemand hier", rows.get(2));
+        assertEquals("Ich | Nachricht 6", rows.get(4));
+        assertEquals("Ich | Nachricht 3", rows.get(7));
+        r.setMuted(true);
+        assertTrue(rows().get(1).endsWith("[aus]"));
+        assertFalse(CarText.state(car).isEmpty());
+    }
+
+    @Test public void channelListFitsAndMarksCurrent() {
+        RadioService.setChannel(car, 8);
+        ListTemplate t = (ListTemplate) new CarChannels(car).onGetTemplate();
+        List<String> titles = new ArrayList<>();
+        for (Object o : t.getSingleList().getItems()) titles.add(String.valueOf(((Row) o).getTitle()));
+        assertTrue(titles.toString(), titles.contains("Kanal 8 ✓"));
+        assertTrue(titles.size() <= 8);
+    }
+}
