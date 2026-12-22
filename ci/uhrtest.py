@@ -85,6 +85,9 @@ try:
     for _ in range(12):
         if network('warten'): break
         time.sleep(5)
+    else:  # die virtuelle Uhr verbindet sich manchmal von selbst gar nicht, auch ohne die App
+        print('NETZ gespeichert:', watch.shell('cmd', 'wifi', 'list-networks'), 'gefunden:', watch.shell('cmd', 'wifi', 'list-scan-results'))
+        print('NETZ von Hand verbunden:', watch.shell('cmd', 'wifi', 'connect-network', 'AndroidWifi', 'open')); time.sleep(15)
     check(bool(network('bereit')), 'Uhr hat ohne Handy ein Netz')
     threading.Thread(target=beacon, daemon=True).start()
     check(watch.shows('1 hier', 20) and 'im WLAN' in watch.text(), 'Findet das Handy ohne Vermittlung, eigenstaendig')

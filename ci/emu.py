@@ -9,7 +9,7 @@ class Device:
 
     def adb(self, *args, timeout=60):
         try:
-            return subprocess.run(['adb', '-s', self.serial, *args], capture_output=True, text=True, timeout=timeout).stdout
+            return subprocess.run(['adb', '-s', self.serial, *args], capture_output=True, text=True, errors='replace', timeout=timeout).stdout
         except subprocess.TimeoutExpired:
             return ''
 
