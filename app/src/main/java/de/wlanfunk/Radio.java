@@ -55,9 +55,10 @@ final class Radio {
     static final class Contact {
         final String name;
         final boolean talking, bluetooth;
-        final int relays;
-        Contact(String name, boolean talking, int relays, boolean bluetooth) {
+        final int relays, channel;
+        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel) {
             this.name = name;
+            this.channel = channel;
             this.talking = talking;
             this.relays = relays;
             this.bluetooth = bluetooth;
@@ -230,13 +231,18 @@ final class Radio {
     boolean micFailed() { return micFailed; }
 
     /** Alle Geraete auf dem eigenen Kanal. */
-    List<Contact> contacts() {
+    List<Contact> contacts() { return describe(mesh.onChannel()); }
+
+    /** Alle verbundenen Geraete, nach Kanal und Name sortiert. */
+    List<Contact> everyone() { return describe(mesh.all()); }
+
+    private List<Contact> describe(List<Mesh.Node> nodes) {
         List<Contact> out = new ArrayList<>();
-        for (Mesh.Node n : mesh.onChannel()) {
+        for (Mesh.Node n : nodes) {
             int relays = mesh.relays(n);
-            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id)));
+            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel));
         }
-        out.sort((a, b) -> a.name.compareTo(b.name));
+        out.sort((a, b) -> a.channel != b.channel ? a.channel - b.channel : a.name.compareTo(b.name));
         return out;
     }
 

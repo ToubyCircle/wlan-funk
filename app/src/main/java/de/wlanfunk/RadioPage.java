@@ -36,6 +36,7 @@ final class RadioPage {
         status = Ui.text(a, 18, Ui.TEXT);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        status.setOnClickListener(v -> showEveryone());
         more = Ui.button(a, "⋮", 22);
         Ui.paint(more, Ui.DARK, Ui.DARK);
         more.setContentDescription("Mehr");
@@ -125,6 +126,10 @@ final class RadioPage {
 
     private void openMenu() {
         PopupMenu m = new PopupMenu(activity, more);
+        if (RadioService.radio != null) m.getMenu().add("Alle Teilnehmer").setOnMenuItemClickListener(i -> {
+            showEveryone();
+            return true;
+        });
         m.getMenu().add("Empfindlichkeit der Spracherkennung").setOnMenuItemClickListener(i -> {
             chooseSensitivity();
             return true;
@@ -134,6 +139,32 @@ final class RadioPage {
             return true;
         });
         m.show();
+    }
+
+    private AlertDialog everyone;
+
+    /** Liste aller verbundenen Geraete; aktualisiert sich, solange sie offen ist. */
+    private void showEveryone() {
+        if (RadioService.radio == null) return;
+        everyone = new AlertDialog.Builder(activity).setTitle("Alle Teilnehmer").setMessage(everyoneText())
+                .setPositiveButton("Schließen", null).create();
+        everyone.setOnDismissListener(d -> everyone = null);
+        everyone.show();
+    }
+
+    private String everyoneText() {
+        Radio r = RadioService.radio;
+        if (r == null) return "Funk ist aus.";
+        List<Radio.Contact> list = r.everyone();
+        if (list.isEmpty()) return "Noch keine anderen Handys gefunden.";
+        StringBuilder b = new StringBuilder();
+        int channel = RadioService.channel(activity);
+        for (Radio.Contact c : list)
+            b.append(b.length() == 0 ? "" : "\n").append(c.talking ? "🟢 " : "• ").append(c.name)
+                    .append(" – Kanal ").append(c.channel).append(c.channel == channel ? " (deiner)" : "")
+                    .append(c.talking ? ", spricht" : "")
+                    .append(c.bluetooth ? ", Bluetooth" : c.relays == 0 ? ", direkt" : ", über " + c.relays + " Relais");
+        return b.toString();
     }
 
     private void chooseSensitivity() {
@@ -156,6 +187,7 @@ final class RadioPage {
     }
 
     void update() {
+        if (everyone != null) everyone.setMessage(everyoneText());
         Radio r = RadioService.radio;
         boolean on = r != null;
         int channel = RadioService.channel(activity);
@@ -201,7 +233,8 @@ final class RadioPage {
 
         List<Radio.Contact> list = r.contacts();
         int others = r.mesh.onOtherChannels(), all = list.size() + others;
-        Ui.set(status, all == 0 ? "Suche andere Handys …" : all == 1 ? "1 Handy verbunden" : all + " Handys verbunden") + (silent ? " · Ton aus" : ""));
+        Ui.set(status, (all == 0 ? "Suche andere Handys …" : (all == 1 ? "1 Handy verbunden" : all + " Handys verbunden") + " ›")
+                + (silent ? " · Ton aus" : ""));
         StringBuilder b = new StringBuilder();
         for (Radio.Contact c : list)
             b.append(b.length() == 0 ? "Hier: " : ", ").append(c.name).append(c.talking ? " spricht" : "")

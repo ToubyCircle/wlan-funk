@@ -80,7 +80,9 @@ def radio():
     check(phone.shows('Kanal 1, es wird gesendet', 8), 'Kachel zeigt Sprache auf anderem Kanal')
     check(not focus(), 'Sprache auf anderem Kanal ist nicht zu hoeren'); t.join()
     tap('Kanal 1'); check(phone.shows('Hier: Testgerät'), 'Zurueck auf Kanal 1')
-    far = True; check(phone.shows('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar'); far = False
+    far = True; check(phone.shows('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar')
+    tap('Handys verbunden'); check(phone.shows('Testgerät – Kanal 1 (deiner), direkt') and phone.shows('Ferngeraet – Kanal 1 (deiner), über 1 Relais'), 'Liste aller Teilnehmer')
+    tap('Schließen'); far = False
     phone.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
     n = len(count(1, 4)); check(n >= 3, f'Display aus: Funk laeuft weiter ({n} Kennungen in 4 s)')
     phone.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); phone.shell('wm', 'dismiss-keyguard'); time.sleep(2)

@@ -21,7 +21,11 @@ final class CarText {
 
     static String channel(Radio r, int channel) {
         int messages = r.mesh.chat.count(channel), unread = r.mesh.chat.unread(channel).size();
+        StringBuilder names = new StringBuilder();
+        for (Radio.Contact c : r.everyone())
+            if (c.channel == channel) names.append(names.length() == 0 ? "" : ", ").append(c.name);
         String s = r.mesh.busy(channel) ? "sendet" : "";
+        if (names.length() > 0) s += (s.isEmpty() ? "" : " · ") + names;
         if (unread > 0) s += (s.isEmpty() ? "" : " · ") + unread + " neu";
         else if (messages > 0) s += (s.isEmpty() ? "" : " · ") + messages + (messages == 1 ? " Nachricht" : " Nachrichten");
         return s;

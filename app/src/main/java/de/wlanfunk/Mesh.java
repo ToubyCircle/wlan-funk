@@ -98,6 +98,9 @@ final class Mesh {
         for (Node n : nodes.values()) n.jitter.clear();
     }
 
+    /** Alle bekannten Geraete auf allen Kanaelen. */
+    List<Node> all() { return new ArrayList<>(nodes.values()); }
+
     /** Alle Geraete auf dem eigenen Kanal, auch ueber Relais erreichbare. */
     List<Node> onChannel() {
         List<Node> out = new ArrayList<>();

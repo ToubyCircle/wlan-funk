@@ -18,7 +18,7 @@ Die App nutzt alle Wege gleichzeitig und nimmt je Gerät den besten:
 
 **Relais:** Jedes Handy leitet Sprache an Geräte weiter, die der Absender nicht selbst erreicht, auch wenn es auf einem anderen Kanal steht. Bis zu 5 Relais hintereinander.
 
-Findet sich nichts, zeigt „Diagnose“ im Menü ⋮ den Zustand aller Wege.
+Alle verbundenen Teilnehmer aller Kanäle zeigt ein Tipp auf „… Handys verbunden“ (oder Menü ⋮ → Alle Teilnehmer). Findet sich nichts, zeigt „Diagnose“ im Menü ⋮ den Zustand aller Wege.
 
 Der Ton ist im WLAN nicht zusätzlich verschlüsselt, und jedes Relais kann mithören.
 
