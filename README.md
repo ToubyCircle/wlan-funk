@@ -58,6 +58,6 @@ Die Versionsprüfung gibt es seit 11.40; ältere Apps müssen einmal von Hand ak
 - Funk: UDP-Port 47474 und Google Nearby (P2P_CLUSTER), 16 kHz ADPCM in 20-ms-Paketen, Fluten mit Duplikaterkennung (`Mesh.java`)
 - Chat: Geräte vergleichen Prüfsummen je Kanal in ihrer Kennung und holen fehlende Nachrichten nach (`Chat.java`)
 - WLANs mit Client-Isolation (oft Gäste-WLANs) blockieren den Weg über WLAN.
-- Jeder Push auf `main` prüft den Code, baut die APK und testet sie in Emulatoren (`ci/`), auch mit zwei Geräten gegeneinander. Nur wenn alles besteht, erscheint sie unter **Releases**.
+- Der Build startet nur von Hand (**Actions > APK bauen > Run workflow**). Er prüft den Code, baut die APK und testet sie in Emulatoren (`ci/`), auch mit zwei Geräten gegeneinander. Nur wenn alles besteht, erscheint sie unter **Releases**.
 - Die Hauptversion steht in `gradle.properties` (`app.major`).
 - `app/debug.keystore` ist ein reiner Test-Schlüssel.

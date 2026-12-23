@@ -1,8 +1,11 @@
 name: APK bauen
+# Nur von Hand starten (Actions > APK bauen > Run workflow), spart Cloud-Minuten
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+# Ein neuer Build bricht den noch laufenden auf demselben Branch ab
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
