@@ -87,6 +87,46 @@ public class AudioTest {
         assertTrue(high.open(150));
     }
 
+    @Test public void androidAsksOnlyOnceOrTwice() {
+        AskLimit a = new AskLimit();
+        for (int i = 0; i < 60; i++) { // Alltag: schnelle Antworten, ab und zu beschaeftigt
+            long t = 1000 + i * 20_000L;
+            a.request(t);
+            if (i % 3 == 0) a.failure(t + 50, true);
+            else a.success(t + 400);
+        }
+        assertFalse(a.reached());
+        a.request(2_000_000);
+        assertTrue(a.open(2_020_000)); // Rueckfrage steht offen: nichts Neues anfordern
+        a.failure(2_020_000, true); // "Abbrechen"
+        assertTrue(a.reached());
+        a.reset();
+        a.request(3_000_000);
+        a.success(3_006_000); // "Ausschalten"
+        assertFalse(a.reached());
+        a.request(3_020_000);
+        a.success(3_026_000); // kommt wieder
+        assertTrue(a.reached());
+        a.reset();
+        a.request(4_000_000);
+        assertFalse(a.open(4_000_000 + AskLimit.FORGOTTEN + 1));
+        assertTrue(a.reached());
+    }
+
+    @Test public void coveredWindowCountsOnlyTwiceInARow() {
+        AskLimit a = new AskLimit();
+        a.focusLost(5);
+        for (int t = 1; t < 9; t++) {
+            a.request(t * 20_000);
+            if (t % 2 == 0) a.focusLost(t * 20_000 + 500);
+            a.success(t * 20_000 + 100);
+        }
+        assertFalse(a.reached());
+        a.request(200_000);
+        a.focusLost(200_300);
+        assertTrue(a.reached());
+    }
+
     @Test public void talkKey() {
         TalkKey k = new TalkKey();
         assertFalse(k.down(0));

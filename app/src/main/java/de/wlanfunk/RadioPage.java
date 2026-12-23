@@ -275,11 +275,12 @@ final class RadioPage {
         boolean near = loading || ready || u.reachable(from);
         String text = loading ? "Version " + u.version() + " wird geladen: " + u.percent() + " %"
                 : ready ? "Version " + u.version() + " installieren"
+                : !near && r.directBlocked() ? "Version " + from.versionName + " gibt es bei " + from.name + ". Antippen, um Wi-Fi Direct noch einmal zu versuchen"
                 : !near ? "Version " + from.versionName + " gibt es bei " + from.name + ". Geht nah zusammen, WLAN muss an sein."
                 : "Version " + from.versionName + " von " + from.name + " holen";
         if (state == Update.State.FAILED && near) text = u.problem() + "\n" + text;
         Ui.set(upgrade, text);
-        upgrade.setEnabled(near && !loading);
+        upgrade.setEnabled(!loading && (near || r.directBlocked()));
         Ui.paint(upgrade, Ui.PANEL, near ? Ui.AMBER : Ui.PANEL);
     }
 

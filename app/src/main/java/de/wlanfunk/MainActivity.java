@@ -63,13 +63,21 @@ public final class MainActivity extends Activity {
         page.update();
     }
 
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (!focus && RadioService.radio != null) RadioService.radio.focusLost();
+    }
+
     /** Holt die neueste Version vom Handy, das sie hat, und installiert sie; auch nach einem Fehlversuch erneut. */
     void upgrade() {
         Radio r = RadioService.radio;
-        if (r == null || r.update == null || !installer.allowed()) return;
-        installing = true;
+        if (r == null || r.update == null) return;
+        r.retryDirect();
         Mesh.Node from = r.update.newest();
-        if (r.update.file() == null && from != null) r.update.fetch(from);
+        if (r.update.file() == null && (from == null || !r.update.reachable(from))) return; // erst verbinden
+        if (!installer.allowed()) return;
+        installing = true;
+        if (r.update.file() == null) r.update.fetch(from);
     }
 
     private void installWhenReady() {

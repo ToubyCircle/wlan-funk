@@ -541,6 +541,22 @@ final class Radio {
         return s;
     }
 
+    /** Das App-Fenster ist nicht mehr oben. */
+    void focusLost() {
+        Direct d = direct;
+        if (d != null) d.focusLost();
+    }
+
+    boolean directBlocked() {
+        Direct d = direct;
+        return d != null && d.blocked();
+    }
+
+    void retryDirect() {
+        Direct d = direct;
+        if (d != null) d.retry();
+    }
+
     /** Neuere Version auf irgendeinem Geraet, auch fuer die Uhr als Hinweis; sonst null. */
     String newerVersion() {
         Mesh.Node best = null;

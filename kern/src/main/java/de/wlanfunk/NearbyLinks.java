@@ -15,7 +15,9 @@ import com.google.android.gms.nearby.Nearby;
 import com.google.android.gms.nearby.connection.AdvertisingOptions;
 import com.google.android.gms.nearby.connection.ConnectionInfo;
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback;
+import com.google.android.gms.nearby.connection.ConnectionOptions;
 import com.google.android.gms.nearby.connection.ConnectionResolution;
+import com.google.android.gms.nearby.connection.ConnectionType;
 import com.google.android.gms.nearby.connection.ConnectionsClient;
 import com.google.android.gms.nearby.connection.ConnectionsStatusCodes;
 import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo;
@@ -146,7 +148,8 @@ final class NearbyLinks {
     private void advertise() {
         advertising = true;
         client.startAdvertising(Integer.toHexString(mesh.id), SERVICE, lifecycle,
-                        new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                        new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER)
+                                .setConnectionType(ConnectionType.NON_DISRUPTIVE).build()) // das WLAN gehoert Wi-Fi Direct
                 .addOnSuccessListener(v -> note("sichtbar"))
                 .addOnFailureListener(e -> {
                     advertising = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING;
@@ -187,7 +190,8 @@ final class NearbyLinks {
             pending.put(endpoint, new Attempt(d.node));
             stopDiscovery();
             note("verbinde mit " + Integer.toHexString(d.node));
-            client.requestConnection(Integer.toHexString(mesh.id), endpoint, lifecycle).addOnFailureListener(e -> {
+            client.requestConnection(Integer.toHexString(mesh.id), endpoint, lifecycle,
+                    new ConnectionOptions.Builder().setConnectionType(ConnectionType.NON_DISRUPTIVE).build()).addOnFailureListener(e -> {
                 pending.remove(endpoint);
                 report("Anfrage", e);
             });

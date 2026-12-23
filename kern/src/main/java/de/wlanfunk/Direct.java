@@ -35,6 +35,7 @@ final class Direct {
     private final Random random = new Random();
     private final WifiP2pManager manager;
     private final WifiP2pManager.Channel channel;
+    private final AskLimit limit = new AskLimit();
     private State state = State.IDLE;
     private boolean closed, openNext = random.nextBoolean();
     private long until;
@@ -78,7 +79,7 @@ final class Direct {
         handler.postDelayed(this::step, 1000);
         try {
             if (state == State.HOST || state == State.GUEST) check();
-            if (now() < until) return;
+            if (now() < until || limit.open(now())) return; // auf eine Rueckfrage von Android warten
             switch (state) {
                 case IDLE:
                     next();
@@ -94,7 +95,8 @@ final class Direct {
                     rest(5000);
                     break;
                 case HOST:
-                    if (guests > 0 || mesh.hasAnyFastLink()) until = now() + 15_000; // wird gebraucht
+                    // Nach einer Rueckfrage offen lassen, Schliessen und Oeffnen wuerde sie wieder ausloesen
+                    if (guests > 0 || limit.reached() || mesh.hasAnyFastLink()) until = now() + 15_000; // wird gebraucht
                     else {
                         manager.removeGroup(channel, null);
                         openNext = false;
@@ -117,6 +119,10 @@ final class Direct {
     }
 
     private void next() {
+        if (limit.reached()) {
+            rest(5000);
+            return;
+        }
         boolean onWifi = mesh.hasAnyFastLink();
         // In einem gemeinsamen WLAN genuegt ein Gastgeber fuer alle, die ausserhalb sind
         if (onWifi && !mesh.isFirstOfFastGroup()) {
@@ -130,9 +136,11 @@ final class Direct {
         if (open) {
             b.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ); // groessere Reichweite
             enter(State.OPENING, 10_000);
+            limit.request(now());
             manager.createGroup(channel, b.build(), listen("Öffnen"));
         } else {
             enter(State.JOINING, 14_000 + random.nextInt(6000));
+            limit.request(now());
             manager.connect(channel, b.build(), listen("Beitreten"));
         }
     }
@@ -140,8 +148,9 @@ final class Direct {
     private WifiP2pManager.ActionListener listen(String what) {
         State started = state;
         return new WifiP2pManager.ActionListener() {
-            @Override public void onSuccess() { /* das Ergebnis meldet der Receiver */ }
+            @Override public void onSuccess() { answered(() -> limit.success(now())); } // das Ergebnis meldet der Receiver
             @Override public void onFailure(int reason) {
+                answered(() -> limit.failure(now(), reason == WifiP2pManager.BUSY));
                 if (closed || state != started) return;
                 last = what + ": Fehler " + reason;
                 Log.w("wlanfunk", "Direct " + last);
@@ -149,6 +158,25 @@ final class Direct {
                 rest(3000 + random.nextInt(4000));
             }
         };
+    }
+
+    private void answered(Runnable note) {
+        boolean before = limit.reached();
+        note.run();
+        if (limit.reached() && !before) Log.i("wlanfunk", "Direct pausiert, WLAN-Modul belegt");
+    }
+
+    /** Etwas anderes als die App liegt jetzt oben, vielleicht eine Rueckfrage von Android. */
+    void focusLost() { answered(() -> limit.focusLost(now())); }
+
+    /** Pausiert, weil Android sonst staendig nachfragt? */
+    boolean blocked() { return limit.reached() && state == State.IDLE; }
+
+    /** Auf ausdruecklichen Wunsch noch einmal versuchen. */
+    void retry() {
+        if (!blocked()) return;
+        limit.reset();
+        rest(0);
     }
 
     private void check() {
@@ -182,6 +210,7 @@ final class Direct {
     }
 
     String diagnosis() {
+        if (blocked()) return "pausiert, das WLAN-Modul ist anderweitig belegt. Neuer Versuch: Funk aus- und einschalten";
         String s = state == State.HOST ? "Gastgeber, " + guests + " Gäste" : state == State.GUEST ? "Gast"
                 : state == State.JOINING ? "sucht" : state == State.OPENING ? "öffnet" : "wartet";
         return last.isEmpty() ? s : s + " (" + last + ")";
