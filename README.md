@@ -60,4 +60,4 @@ Die Versionsprüfung gibt es seit 11.40; ältere Apps müssen einmal von Hand ak
 - WLANs mit Client-Isolation (oft Gäste-WLANs) blockieren den Weg über WLAN.
 - Der Build startet nur von Hand (**Actions > APK bauen > Run workflow**). Er prüft den Code, baut die APK und testet sie in Emulatoren (`ci/`), auch mit zwei Geräten gegeneinander. Nur wenn alles besteht, erscheint sie unter **Releases**.
 - Die Hauptversion steht in `gradle.properties` (`app.major`).
-- `app/debug.keystore` ist ein reiner Test-Schlüssel.
+- Der Signaturschlüssel liegt nur im GitHub-Secret `SIGNATUR`, nicht im Repo. Ausgaben vor dem Schlüsselwechsel (Dezember 2026) müssen einmal deinstalliert werden.

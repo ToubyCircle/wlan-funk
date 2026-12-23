@@ -17,6 +17,16 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
+      - name: Signaturschluessel aus dem Secret bereitlegen
+        env: { SIGNATUR: '${{ secrets.SIGNATUR }}' }
+        run: |
+          if [ -z "$SIGNATUR" ]; then echo "::error::Das Secret SIGNATUR fehlt (Settings > Secrets and variables > Actions)"; exit 1; fi
+          pass="${SIGNATUR%%:*}"
+          echo "::add-mask::$pass"
+          printf '%s' "${SIGNATUR#*:}" | base64 -d > "$RUNNER_TEMP/app.p12"
+          keytool -list -keystore "$RUNNER_TEMP/app.p12" -storepass "$pass" -alias app > /dev/null || { echo "::error::Das Secret SIGNATUR ist unvollstaendig"; exit 1; }
+          echo "SIGN_STORE=$RUNNER_TEMP/app.p12" >> "$GITHUB_ENV"
+          echo "SIGN_PASS=$pass" >> "$GITHUB_ENV"
       - run: gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
       - run: cat */build/reports/lint-results-release.txt
         if: always()
