@@ -236,7 +236,7 @@ final class Radio {
         pair = new PairLinks(context, this, watch);
         if (watch) return; // die Uhr erreicht andere ueber das Handy oder im WLAN
         nearby = new NearbyLinks(context, mesh);
-        if (Direct.supported(context)) direct = new Direct(context, mesh);
+        if (Direct.supported(context)) direct = new Direct(context, mesh, this::allInSameWifi);
     }
 
     private void closeLinks() {
@@ -518,6 +518,21 @@ final class Radio {
             // Kein erneuter Versuch: verlorene Pakete werden als kurze Stille wiedergegeben
             lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
         }
+    }
+
+    /** Sind alle bekannten Geraete schon im selben WLAN oder Hotspot? */
+    private boolean allInSameWifi() {
+        boolean any = false;
+        for (Mesh.Node n : mesh.all()) {
+            if (n.companion) continue;
+            Mesh.Link l = mesh.fastLink(n);
+            if (!(l instanceof UdpLink)) return false;
+            boolean shared = false;
+            for (Subnet s : subnets) shared |= !s.name.startsWith("p2p") && s.contains(((UdpLink) l).to);
+            if (!shared) return false;
+            any = true;
+        }
+        return any;
     }
 
     /** Gehoert die Adresse zu einem Netz, in dem dieses Geraet selbst ist? */

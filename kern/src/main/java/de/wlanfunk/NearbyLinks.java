@@ -32,11 +32,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,7 +51,7 @@ final class NearbyLinks {
 
     private final class Link extends BundledLink {
         final String endpoint;
-        private final Set<Long> underway = new HashSet<>();
+        private final Map<Long, Long> underway = new HashMap<>();
 
         Link(String endpoint) {
             super(mesh);
@@ -61,11 +59,14 @@ final class NearbyLinks {
         }
 
         synchronized void flush() {
+            // Bleibt eine Rueckmeldung aus, darf das den Weg nicht fuer immer sperren
+            long now = SystemClock.elapsedRealtime();
+            underway.values().removeIf(since -> now - since > 3000);
             if (underway.size() >= 6) return;
             byte[] b = take();
             if (b == null) return;
             Payload p = Payload.fromBytes(b);
-            underway.add(p.getId());
+            underway.put(p.getId(), now);
             client.sendPayload(endpoint, p).addOnFailureListener(e -> done(p.getId()));
         }
 
