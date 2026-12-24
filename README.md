@@ -10,7 +10,7 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 
 Mit 🔊/🔇 schaltest du den Lautsprecher stumm; wer gerade sendet, zeigen Kacheln und Namen trotzdem grün an. Während eines Telefonats bleibt der Funk stumm. Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
-**Automatisch oder Sprechtaste (PTT):** Umschalten über den unteren Tasten, auf der Uhr mit „Senden: …“, im Auto oben rechts. Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gehalten wird. Im Auto wird sie angetippt statt gehalten und endet spätestens nach einer Minute. Jedes Gerät merkt sich seine Einstellung.
+**Automatisch oder Sprechtaste (PTT):** Umschalten über den unteren Tasten, auf der Uhr mit „Senden: …“, im Auto mit der Taste rechts neben dem Ton. Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gehalten wird. Im Auto wird sie angetippt statt gehalten und endet spätestens nach einer Minute. Jedes Gerät merkt sich seine Einstellung.
 
 **Gleichzeitig sprechen:** Geht wie am Telefon. Solange jemand zu hören ist, nutzt die App am Lautsprecher die Echounterdrückung des Handys; Reste erkennt sie selbst (`EchoGuard.java`).
 
@@ -32,9 +32,9 @@ Jeder der 8 Kanäle ist zugleich ein Gruppenchat. Jedes eingeschaltete Handy spe
 
 Die Kacheln zeigen je Kanal: gelber Rand = gewählt, grün und „sendet“ = es wird gesprochen, Punkt = enthält Nachrichten, gelb = ungelesen.
 
-**Android Auto:** Die App erscheint auf dem Autodisplay mit Senden und Hören ein/aus, Kanalwahl und den drei neuesten Nachrichten des Kanals. Wird der Funk erst im Auto eingeschaltet, erlaubt Android meist nur das Hören, bis die App am Handy einmal offen war.
+**Android Auto:** Der Funk erscheint als Medien-App (`CarMedia.java`), weil Android Auto eigene Ansichten nur bei Apps aus dem Play Store zeigt. Play/Pause schaltet das Senden, daneben liegen Kanal zurück/weiter, Ton und Automatisch/Sprechtaste; Reiter zeigen Funk, Kanäle und Chat. Von selbst schaltet sich beim Verbinden nichts ein. Wird der Funk erst im Auto eingeschaltet, erlaubt Android meist nur das Hören, bis die App am Handy einmal offen war.
 
-**Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen dafür in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
+**Benachrichtigungen:** Neue Nachrichten melden sich, wenn die App nicht offen ist, und lassen sich direkt beantworten. Android Auto liest sie vor und nimmt gesprochene Antworten an. Weil die App nicht aus dem Play Store kommt, müssen für beides in den Entwicklereinstellungen von Android Auto unbekannte Quellen erlaubt sein.
 
 Auf Tablets, aufgeklappten Foldables und im Querformat steht die Bedienung links und der Chat rechts.
 

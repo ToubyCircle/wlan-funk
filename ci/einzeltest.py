@@ -110,6 +110,7 @@ def radio():
     tap('Sprich einfach los'); check(phone.shows('Du bist stumm'), 'Stummschalten')
     tap('Du bist stumm'); check(phone.shows('Sprich einfach los'), 'Wieder an')
     talk_key()
+    car()
     telephone()
     t = threading.Thread(target=tone, args=(15,)); t.start()
     tap('Kanal 2'); check(phone.shows('Auf diesem Kanal ist sonst niemand') and not count(2, 3), 'Anderer Kanal ist getrennt')
@@ -199,6 +200,15 @@ def chat():
     layouts()
     notices()
     tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and 'Kanal 1, 1' not in phone.text(), 'Ausgeschaltet ohne Nachrichten')
+
+def car():
+    """Bedienung fuer Android Auto: Dienst wirklich starten und die Tasten ansehen, die das Auto bekaeme."""
+    phone.shell('am', 'startservice', '-n', 'de.wlanfunk/.CarMedia'); time.sleep(4)
+    dump = phone.shell('dumpsys', 'media_session'); mine = dump[dump.find('de.wlanfunk'):][:2500]
+    print('AUTO', mine)
+    check('Kanal weiter' in mine and 'Sprechtaste verwenden' in mine and 'Sprich einfach los' in mine, 'Medienansicht fuer das Auto hat Tasten und Status')
+    phone.shell('am', 'stopservice', '-n', 'de.wlanfunk/.CarMedia'); time.sleep(2)
+    check('Sprich einfach los' in phone.text(), 'Funk laeuft nach dem Auto weiter')
 
 def background():
     """Start ohne offene App, wie vom Autodisplay aus."""
