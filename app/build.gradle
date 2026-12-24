@@ -35,6 +35,7 @@ android {
         textReport true
         // Bewusst so: deutsche Texte im Code, Versionen werden von Hand angehoben
         disable 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
+        disable 'MissingIntentFilterForMediaSearch' // im Auto nur aeusserlich eine Medien-App, es gibt keine Musik zu suchen
     }
     testOptions {
         unitTests.includeAndroidResources = true
