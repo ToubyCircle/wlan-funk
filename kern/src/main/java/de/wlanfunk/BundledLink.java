@@ -10,7 +10,7 @@ abstract class BundledLink implements Mesh.Link {
 
     BundledLink(Mesh mesh) { this.mesh = mesh; }
 
-    @Override public boolean slow() { return true; }
+    @Override public int rank() { return Mesh.BLUETOOTH; }
 
     @Override public synchronized void send(byte[] data) {
         if (buffer.size() > 8000) return; // Verbindung kommt nicht nach: lieber Luecken als wachsende Verzoegerung

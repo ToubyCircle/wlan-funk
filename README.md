@@ -10,7 +10,7 @@ Freihändiges Walkie-Talkie mit Chat für Android. Kein Server im Internet, kein
 
 Mit 🔊/🔇 schaltest du den Lautsprecher stumm; wer gerade sendet, zeigen Kacheln und Namen trotzdem grün an. Während eines Telefonats bleibt der Funk stumm. Musik läuft nebenher weiter. Spricht jemand, wird sie kurz leiser, wie bei einer Navigationsansage.
 
-**Reichweite:** WLAN muss eingeschaltet sein, ein Netz ist nicht nötig. Nur dann verbinden sich die Handys über Wi-Fi Direct (2,4 GHz), das deutlich weiter reicht als Bluetooth (etwa 10 m). Steht hinter einem Namen „(Bluetooth)“, fehlt diese Verbindung.
+**Reichweite:** WLAN muss eingeschaltet sein, ein Netz ist nicht nötig. Nur dann verbinden sich die Handys über Wi-Fi Direct (2,4 GHz), das deutlich weiter reicht als Bluetooth (etwa 10 m). Vorrang hat gemeinsames WLAN, dann Wi-Fi Direct, dann Bluetooth; der benutzte Weg steht hinter dem Namen. Wird das WLAN schwach, baut die App Wi-Fi Direct schon vorher auf. Am Rand der Reichweite sendet sie Sprache doppelt und über alle Wege zugleich. Blockiert etwas Wi-Fi Direct, oft Quick Share oder ein Hotspot, erscheint eine Meldung.
 
 **Automatisch oder Sprechtaste (PTT):** Umschalten über den unteren Tasten, auf der Uhr mit „Senden: …“, im Auto mit der Taste rechts neben dem Ton. Mit Sprechtaste ist das Mikrofon ganz aus, solange sie nicht gehalten wird. Im Auto wird sie angetippt statt gehalten und endet spätestens nach einer Minute. Jedes Gerät merkt sich seine Einstellung.
 

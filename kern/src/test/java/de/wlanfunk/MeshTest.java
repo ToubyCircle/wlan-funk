@@ -33,7 +33,7 @@ public class MeshTest {
 
     private Mesh.Link link(int from, int to) {
         return links.computeIfAbsent(from + ">" + to, k -> new Mesh.Link() {
-            @Override public boolean slow() { return bluetooth.contains(pair(from, to)); }
+            @Override public int rank() { return bluetooth.contains(pair(from, to)) ? Mesh.BLUETOOTH : Mesh.WLAN; }
             @Override public boolean companion() { return pairs.contains(pair(from, to)); }
             @Override public void send(byte[] d) {
                 if (!reach.contains(pair(from, to)) || random.nextDouble() < loss) return;
@@ -78,12 +78,12 @@ public class MeshTest {
         Adpcm coder = new Adpcm();
         sent = 0;
         for (int t = 0; t < frames; t++, now += 20) {
+            if (t % 50 == 0) {
+                seconds(1);
+                now -= 1000;
+            }
             net.get(0).sound(coder.encode(new short[Adpcm.FRAME]));
             deliver();
-            if (t % 50 == 49) {
-                now -= 1000;
-                seconds(1);
-            }
             for (int i = 0; i < heard.length; i++)
                 for (Mesh.Node n : net.get(i).onChannel()) if (n.jitter.poll() != null) heard[i]++;
         }
@@ -134,6 +134,94 @@ public class MeshTest {
         bluetooth.add("1-2");
         build(3, "0-1", "1-2");
         assertTrue(talk(300)[2] > 280);
+    }
+
+    /** Zwei Geraete mit allen drei Wegen zugleich; quality ist je Weg die Wahrscheinlichkeit, dass ein Paket ankommt. */
+    private final double[] quality = {1, 1, 1};
+    private final int[] used = new int[3];
+
+    private Mesh.Link way(int from, int to, int rank) {
+        return links.computeIfAbsent(from + ">" + to + "/" + rank, k -> new Mesh.Link() {
+            @Override public int rank() { return rank; }
+            @Override public void send(byte[] d) {
+                if (from == 0 && d[4] == Packet.AUDIO) used[rank]++;
+                if (random.nextDouble() < quality[rank]) air.add(() -> net.get(to).receive(d, 0, d.length, way(to, from, rank)));
+            }
+        });
+    }
+
+    private void beacons() {
+        for (int i = 0; i < 2; i++) net.get(i).tick(java.util.Arrays.asList(way(i, 1 - i, 0), way(i, 1 - i, 1), way(i, 1 - i, 2)));
+        deliver();
+    }
+
+    /** Anteil der Sprache, die ankommt. */
+    private double threeWays(int seconds) {
+        java.util.Arrays.fill(used, 0);
+        int heard = 0;
+        Adpcm coder = new Adpcm();
+        short[] loud = new short[Adpcm.FRAME];
+        java.util.Arrays.fill(loud, (short) 5000);
+        for (int t = 0; t < seconds * 50; t++, now += 20) {
+            if (t % 50 == 0) beacons();
+            net.get(0).sound(coder.encode(loud));
+            deliver();
+            for (Mesh.Node n : net.get(1).onChannel()) if (n.jitter.poll() != null) heard++;
+        }
+        return heard / (seconds * 50.0);
+    }
+
+    private void two() {
+        for (int i = 0; i < 2; i++) net.add(new Mesh(100 + i, i, "N" + i, 1, () -> now));
+        for (int t = 0; t < 3; t++, now += 1000) beacons();
+    }
+
+    @Test public void wifiThenDirectThenBluetooth() {
+        two();
+        threeWays(5);
+        assertArrayEquals(new int[]{250, 0, 0}, used);
+        quality[0] = 0;
+        threeWays(8); // umschalten
+        threeWays(12);
+        assertArrayEquals(new int[]{0, 600, 0}, used);
+        quality[1] = 0;
+        threeWays(20);
+        threeWays(10);
+        assertArrayEquals(new int[]{0, 0, 500}, used);
+        quality[0] = 1; // wieder zu Hause
+        threeWays(15);
+        threeWays(5);
+        assertArrayEquals(new int[]{250, 0, 0}, used);
+    }
+
+    @Test public void shakyWaysHelpEachOther() {
+        two();
+        quality[0] = 0.5;
+        quality[1] = 0.6;
+        quality[2] = 0;
+        threeWays(20);
+        double heard = threeWays(60);
+        assertTrue("angekommen " + heard, heard > 0.9);
+    }
+
+    @Test public void oneShakyWayAlone() {
+        two();
+        quality[0] = quality[2] = 0;
+        quality[1] = 0.7;
+        threeWays(20);
+        double heard = threeWays(60);
+        assertTrue("angekommen " + heard, heard > 0.88);
+    }
+
+    @Test public void weakWifiIsAnnounced() {
+        two();
+        assertTrue(!net.get(1).weakAround());
+        net.get(0).setWeak(true);
+        beacons();
+        assertTrue(net.get(1).weakAround());
+        net.get(0).setWeak(false);
+        beacons();
+        assertTrue(!net.get(1).weakAround());
     }
 
     @Test public void versionReachesEveryoneAndIgnoresNonsense() {

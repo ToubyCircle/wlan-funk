@@ -29,7 +29,7 @@ def connected():
     here = lambda d: next((t for t, _ in d.screen() if t.startswith('Hier:')), '')
     a, b = here(anna), here(ben)
     if 'Ben' not in a or 'Anna' not in b: return None
-    return 'Bluetooth' if '(Bluetooth)' in a else 'WLAN'
+    return next((w for w in ('Wi-Fi Direct', 'Bluetooth', 'WLAN') if f'({w})' in a), None)
 
 def version(d):
     m = re.search(r'versionCode=(\d+)', d.shell('dumpsys', 'package', 'de.wlanfunk'))
@@ -90,7 +90,7 @@ anna.start(); time.sleep(10); calm(); anna.tap('Funk einschalten')
 anna.write('Alte-Nachricht')
 ben.start(); time.sleep(10); calm(); ben.tap('Funk einschalten')
 
-check(wait(200), 'Gemeinsames WLAN: verbunden')
+check(wait(200) == ['WLAN'], 'Gemeinsames WLAN: verbunden')
 check(ben.shows('Alte-Nachricht', 20), 'Neues Geraet erhaelt alte Nachrichten')
 upgrade()
 for phone in (anna, ben):
@@ -113,7 +113,7 @@ check(hinted, 'Hinweis bei ausgeschaltetem WLAN')
 print('WIFI', '\n'.join(l for l in anna.shell('dumpsys', 'wifi').splitlines() if 'setWifiEnabled' in l or 'WifiToggle' in l)[-1500:])
 wifi(True)
 time.sleep(12)
-check(wait(240, ways=2), 'Ohne WLAN: verbunden')
+check('Wi-Fi Direct' in wait(240, ways=2), 'Ohne WLAN: verbunden ueber Wi-Fi Direct')
 ben.write('Ohne-Netz')
 check(anna.shows('Ohne-Netz', 30), 'Nachricht ohne WLAN')
 anna.tap('Funk ausschalten'); time.sleep(3); anna.tap('Funk einschalten')

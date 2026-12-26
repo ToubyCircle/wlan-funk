@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import de.wlanfunk.kern.R;
@@ -22,6 +23,7 @@ import java.util.Random;
 
 /** Haelt Funk und Chat am Laufen, auch bei ausgeschaltetem Display. */
 public final class RadioService extends Service {
+    private static final int PROBLEM = 3;
     static final String CHANNEL = "channel";
     static volatile Radio radio;
     /** Ist die App gerade offen? */
@@ -94,6 +96,28 @@ public final class RadioService extends Service {
         r.start();
         r.openLinks();
         radio = r;
+        handler.postDelayed(this::watchProblems, 5000);
+    }
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long warned;
+
+    /** Blockiert etwa Quick Share die weite Verbindung, erscheint auch ohne offene App eine Meldung. */
+    private void watchProblems() {
+        handler.postDelayed(this::watchProblems, 5000);
+        Radio r = radio;
+        if (r == null) return;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        long now = SystemClock.elapsedRealtime();
+        if (!r.directProblem() || visible) nm.cancel(PROBLEM);
+        else if (warned == 0 || now - warned > 900_000) {
+            warned = now;
+            nm.createNotificationChannel(new NotificationChannel("problem", "Verbindungsprobleme", NotificationManager.IMPORTANCE_HIGH));
+            String text = "Oft liegt es an Quick Share oder einem Hotspot. Schalte beides aus, sonst reicht der Funk nur etwa 10 m.";
+            nm.notify(PROBLEM, new Notification.Builder(this, "problem").setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("Weite Verbindung blockiert").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build());
+        }
     }
 
     private void announce(Radio r, int channel) {
@@ -144,6 +168,8 @@ public final class RadioService extends Service {
     }
 
     @Override public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        getSystemService(NotificationManager.class).cancel(PROBLEM);
         Radio r = radio;
         radio = null;
         if (r != null) r.stop();

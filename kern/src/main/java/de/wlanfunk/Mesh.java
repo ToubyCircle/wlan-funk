@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
@@ -24,11 +25,16 @@ final class Mesh {
     /** Weg zu einem direkten Nachbarn oder ein Rundruf. */
     interface Link {
         void send(byte[] data);
-        boolean slow();
+        /** WLAN, DIRECT oder BLUETOOTH; der kleinste stabile gewinnt. */
+        int rank();
+        default boolean slow() { return rank() == BLUETOOTH; }
         /** Fuehrt zum Zweitgeraet derselben Person (Uhr oder Handy)? */
         default boolean companion() { return false; }
     }
 
+    static final int WLAN = 0, DIRECT = 1, BLUETOOTH = 2, RANKS = 3;
+    /** Jede Sekunde kommt ueber jeden Weg eine Kennung. FRESH verzeiht eine verlorene, GAP bemerkt sie. */
+    private static final long FRESH = 2500, GAP = 1700, SHAKY = 10_000;
     private static final int MAX_NODES = 32, CHAT_BYTES = 6000;
     private static final long NODE_TIMEOUT = 6000, LINK_TIMEOUT = 4000, TALK_HOLD = 600, NEVER = Long.MIN_VALUE / 2;
 
@@ -45,12 +51,16 @@ final class Mesh {
         volatile boolean watch;
         private volatile int relays;
         private volatile Set<Integer> neighbours = Collections.emptySet();
-        private volatile Link fast, slow;
-        private volatile long seen, fastSeen, slowSeen, talked = NEVER;
+        /** Meldet dieses Geraet schwachen WLAN-Empfang? */
+        volatile boolean weak;
+        private final AtomicReferenceArray<Link> links = new AtomicReferenceArray<>(RANKS);
+        private final AtomicLongArray heard = new AtomicLongArray(RANKS), shakyUntil = new AtomicLongArray(RANKS);
+        private volatile long seen, talked = NEVER;
         private final long[] asked = new long[Chat.CHANNELS];
         Node(int id) {
             this.id = id;
             Arrays.fill(asked, NEVER);
+            for (int r = 0; r < RANKS; r++) shakyUntil.set(r, NEVER);
         }
     }
 
@@ -86,6 +96,8 @@ final class Mesh {
     private volatile int channel;
     private int beaconSeq, soundSeq, ticks;
     private volatile byte[] version;
+    private volatile boolean weak;
+    private Packet last, beforeLast;
 
     /** id gilt fuer diese Sitzung, author kennzeichnet dauerhaft die eigenen Nachrichten. */
     Mesh(int id, int author, String name, int channel, LongSupplier clock) {
@@ -147,9 +159,27 @@ final class Mesh {
 
     /** Direkter Weg ueber WLAN oder Wi-Fi Direct, oder null. */
     Link fastLink(Node n) {
-        Link l = link(n);
-        return l == null || l.slow() ? null : l;
+        Link l = live(n, WLAN);
+        return l != null ? l : live(n, DIRECT);
     }
+
+    /** Welcher Weg gerade benutzt wird, -1 ohne direkten. */
+    int rank(Node n) {
+        Link l = link(n);
+        return l == null ? -1 : l.rank();
+    }
+
+    /** Schwacher WLAN-Empfang: Die anderen sollen Wi-Fi Direct schon aufbauen, bevor das WLAN abreisst. */
+    void setWeak(boolean w) { weak = w; }
+
+    boolean weakAround() {
+        if (weak) return true;
+        for (Node n : nodes.values()) if (n.weak && !n.companion && fastLink(n) != null) return true;
+        return false;
+    }
+
+    /** Ist das Geraet ueber dasselbe WLAN oder denselben Hotspot erreichbar? */
+    boolean inWifi(Node n) { return live(n, WLAN) != null; }
 
     /** Ist das Geraet schon direkt ueber WLAN erreichbar? */
     boolean hasFastLink(int nodeId) {
@@ -172,16 +202,51 @@ final class Mesh {
     Boolean isFirstOfSlowGroup() {
         Boolean first = null;
         for (Node n : nodes.values()) {
-            Link l = link(n);
-            if (l != null && l.slow() && !n.companion) first = !Boolean.FALSE.equals(first) && id < n.id;
+            if (live(n, BLUETOOTH) != null && fastLink(n) == null && !n.companion) first = !Boolean.FALSE.equals(first) && id < n.id;
         }
         return first;
     }
 
     private Link link(Node n) {
         long now = clock.getAsLong();
-        if (n.fast != null && now - n.fastSeen < LINK_TIMEOUT) return n.fast;
-        return n.slow != null && now - n.slowSeen < LINK_TIMEOUT ? n.slow : null;
+        for (int r = 0; r < RANKS; r++) if (now - n.heard.get(r) < FRESH && now >= n.shakyUntil.get(r) && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < RANKS; r++) if (now - n.heard.get(r) < FRESH && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < RANKS; r++) if (live(n, r) != null) return live(n, r);
+        return null;
+    }
+
+    private Link live(Node n, int rank) {
+        Link l = n.links.get(rank);
+        return l != null && clock.getAsLong() - n.heard.get(rank) < LINK_TIMEOUT ? l : null;
+    }
+
+    private static void hear(Node n, Link from, long now) {
+        int r = from.rank();
+        if (n.links.get(r) != null && now - n.heard.get(r) > GAP) n.shakyUntil.set(r, now + SHAKY); // da ging etwas verloren
+        n.links.set(r, from);
+        n.heard.set(r, now);
+    }
+
+    /** Gehen auf dem benutzten Weg gerade Pakete verloren? */
+    private boolean shaky(Node n, Link used) {
+        long now = clock.getAsLong();
+        return now - n.heard.get(used.rank()) > GAP || now < n.shakyUntil.get(used.rank());
+    }
+
+    /**
+     * Sprache senden. Am Rand der Reichweite ueber alle Wege zugleich, und den vorletzten Abschnitt noch einmal:
+     * Einzelne Aussetzer sind dann nicht zu hoeren. Doppelte verwirft der Empfaenger.
+     */
+    private void speak(Packet p, Packet again, Node n) {
+        Link l = link(n);
+        if (l == null) return;
+        pass(p, l);
+        if (n.companion || !shaky(n, l)) return;
+        for (int r = 0; r < RANKS; r++) {
+            Link other = live(n, r);
+            if (other != null && other != l) pass(p, other);
+        }
+        if (again != null) pass(again, l);
     }
 
     // ---- Senden ----
@@ -208,7 +273,9 @@ final class Mesh {
     synchronized void sound(byte[] payload) {
         talkedOn.set(channel - 1, clock.getAsLong());
         Packet p = own(Packet.AUDIO, Packet.VOICE, soundSeq++, payload);
-        for (Node n : nodes.values()) reply(p, n);
+        for (Node n : nodes.values()) speak(p, beforeLast, n);
+        beforeLast = last;
+        last = p;
     }
 
     /** Schreibt in den Chat eines Kanals. */
@@ -242,11 +309,13 @@ final class Mesh {
     }
 
     private void emit(int type, byte[] payload, Collection<? extends Link> announce) {
-        Packet p = own(type, 0, beaconSeq++, payload);
+        Packet p = own(type, type == Packet.BEACON && weak ? Packet.WEAK : 0, beaconSeq++, payload);
         for (Link l : announce) pass(p, l);
         for (Node n : nodes.values()) {
-            Link l = link(n);
-            if (l != null && !announce.contains(l)) pass(p, l); // falls das Netz Rundrufe verschluckt
+            for (int r = 0; r < RANKS; r++) { // jeden Weg frisch halten, auch wenn das Netz Rundrufe verschluckt
+                Link l = live(n, r);
+                if (l != null && !announce.contains(l)) pass(p, l);
+            }
         }
     }
 
@@ -271,13 +340,7 @@ final class Mesh {
         long now = clock.getAsLong();
         Node via = node(p.via);
         if (via == null) return;
-        if (from.slow()) {
-            via.slow = from;
-            via.slowSeen = now;
-        } else {
-            via.fast = from;
-            via.fastSeen = now;
-        }
+        hear(via, from, now);
         via.seen = now;
         if (from.companion()) via.companion = true;
         // Chat geht von Nachbar zu Nachbar; Doppelte erkennt der Nachrichtenspeicher
@@ -299,7 +362,10 @@ final class Mesh {
         origin.seen = now;
         origin.channel = p.channel;
         origin.relays = Packet.MAX_TTL - p.ttl;
-        if (p.type == Packet.BEACON) readBeacon(origin, p.payload, origin == via);
+        if (p.type == Packet.BEACON) {
+            origin.weak = (p.flags & Packet.WEAK) != 0;
+            readBeacon(origin, p.payload, origin == via);
+        }
         if (p.type == Packet.VERSION) readVersion(origin, p.payload);
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
@@ -322,7 +388,9 @@ final class Mesh {
         p.ttl--;
         p.via = id;
         for (Node n : nodes.values()) {
-            if (n.id != p.origin && !covered(n, via)) reply(p, n);
+            if (n.id == p.origin || covered(n, via)) continue;
+            if (p.type == Packet.AUDIO) speak(p, null, n);
+            else reply(p, n);
         }
     }
 

@@ -60,9 +60,11 @@ final class Radio {
         final String name, version;
         /** Aeltere App als auf diesem Geraet? */
         final boolean outdated;
-        final boolean talking, bluetooth, companion;
+        final boolean talking, companion;
+        /** "WLAN", "Wi-Fi Direct", "Bluetooth" oder leer, wenn es nur ueber Relais geht. */
+        final String way;
         final int relays, channel;
-        Contact(String name, boolean talking, int relays, boolean bluetooth, int channel, boolean companion, String version, boolean outdated) {
+        Contact(String name, boolean talking, int relays, String way, int channel, boolean companion, String version, boolean outdated) {
             this.version = version;
             this.outdated = outdated;
             this.companion = companion;
@@ -70,15 +72,20 @@ final class Radio {
             this.channel = channel;
             this.talking = talking;
             this.relays = relays;
-            this.bluetooth = bluetooth;
+            this.way = way;
         }
     }
+
+    private static final String[] WAYS = {"WLAN", "Wi-Fi Direct", "Bluetooth"};
 
     private final class UdpLink implements Mesh.Link {
         private final InetAddress to;
         UdpLink(InetAddress to) { this.to = to; }
         @Override public void send(byte[] data) { Radio.this.send(data, to); }
-        @Override public boolean slow() { return false; }
+        @Override public int rank() {
+            for (Subnet s : subnets) if (s.contains(to)) return s.direct ? Mesh.DIRECT : Mesh.WLAN;
+            return Mesh.WLAN;
+        }
     }
 
     /** Eine lokale Schnittstelle: WLAN, Hotspot oder Wi-Fi Direct. */
@@ -86,12 +93,13 @@ final class Radio {
         final int address, mask, own;
         final String name, text;
         final InetAddress broadcast;
-        final boolean wifi;
+        final boolean wifi, direct;
         Subnet(InterfaceAddress a, String name, boolean wifi) {
             mask = a.getNetworkPrefixLength() == 0 ? 0 : -1 << (32 - a.getNetworkPrefixLength());
             own = number(a.getAddress());
             address = own & mask;
             this.name = name;
+            direct = name.startsWith("p2p");
             text = a.getAddress().getHostAddress() + "/" + a.getNetworkPrefixLength();
             broadcast = a.getBroadcast();
             this.wifi = wifi;
@@ -158,7 +166,9 @@ final class Radio {
 
     /** Haelt auf der Uhr das WLAN an, solange das Handy nicht da ist. */
     private volatile ConnectivityManager.NetworkCallback wifiRequest;
-    private long lonely, onlyBluetooth;
+    private static final int WEAK = -72, GOOD = -66; // dBm
+    private long lonely, onlyBluetooth, weakSince;
+    private int signal;
 
     Radio(Context c, int channel, int author) {
         context = c;
@@ -354,9 +364,10 @@ final class Radio {
         else if (onlyBluetooth == 0) onlyBluetooth = now;
         if (direct == null) return n.hint();
         if (!isWifiOn()) return "Schalte WLAN ein, auch wenn kein Netz da ist. Sonst reicht der Funk nur etwa 10 m. Hier antippen.";
+        if (directProblem()) return "Etwas blockiert die weite Verbindung (Wi-Fi Direct), oft Quick Share oder ein Hotspot. Schalte beides aus und tippe dann hier.";
         if (n.hint() != null || !shortRange || now - onlyBluetooth < 45_000) return n.hint();
-        return "Nur über Bluetooth verbunden, das reicht etwa 10 m. Wi-Fi Direct "
-                + (directBlocked() ? "macht Pause, zum Versuchen hier antippen." : "wird noch aufgebaut, bleibt kurz nah beieinander.");
+        return "Nur über Bluetooth verbunden, das reicht etwa 10 m. Bleibt kurz nah beieinander, Wi-Fi Direct wird aufgebaut."
+                + (now - onlyBluetooth > 120_000 ? " Dauert es länger, schaltet auf allen Handys Quick Share und Hotspot aus." : "");
     }
 
     /** Eingeschaltet genuegt, ein Netz braucht Wi-Fi Direct nicht. */
@@ -391,8 +402,8 @@ final class Radio {
     private List<Contact> describe(List<Mesh.Node> nodes) {
         List<Contact> out = new ArrayList<>();
         for (Mesh.Node n : nodes) {
-            int relays = mesh.relays(n);
-            out.add(new Contact(n.name, mesh.talking(n), relays, relays == 0 && !mesh.hasFastLink(n.id), n.channel, n.companion,
+            int relays = mesh.relays(n), rank = mesh.rank(n);
+            out.add(new Contact(n.name, mesh.talking(n), relays, rank < 0 ? "" : WAYS[rank], n.channel, n.companion,
                     n.versionName, n.version < version));
         }
         out.sort((a, b) -> a.channel != b.channel ? a.channel - b.channel : a.name.compareTo(b.name));
@@ -456,6 +467,7 @@ final class Radio {
         for (int round = 0; running; round++) {
             if (watch) manageWifi();
             scanInterfaces();
+            if (!watch) watchSignal();
             List<Mesh.Link> to = announceLinks();
             // Manche Router verschlucken Rundrufe: dann jede Adresse des Netzes einzeln ansprechen
             if (round % 10 == 3 && !mesh.hasAnyFastLink()) for (Subnet s : subnets) to.addAll(everyone(s));
@@ -487,6 +499,8 @@ final class Radio {
                 .append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         b.append("WLAN: ").append(!wifiManager.isWifiEnabled() ? "ausgeschaltet" : wifi == null ? "nicht verbunden" : wifiName)
                 .append(wifiRequest != null ? ", angefordert" : "").append('\n');
+        if (signal < 0) b.append("WLAN-Empfang ").append(signal).append(" dBm").append(weakSince != 0 ? ", schwach" : "").append('\n');
+        for (Contact c : everyone()) b.append(c.name).append(": ").append(c.way.isEmpty() ? c.relays + " Relais" : c.way).append('\n');
         for (Subnet s : subnets) b.append("Netz ").append(s.name).append(": ").append(s.text).append('\n');
         b.append("Gesendet ").append(sent).append(", empfangen WLAN ").append(wifiIn).append(", direkt ").append(localIn)
                 .append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
@@ -538,19 +552,32 @@ final class Radio {
         }
     }
 
-    /** Sind alle bekannten Geraete schon im selben WLAN oder Hotspot? */
+    /** Sind alle bekannten Geraete im selben WLAN oder Hotspot, bei gutem Empfang? Dann ist Wi-Fi Direct unnoetig. */
     private boolean allInSameWifi() {
+        if (mesh.weakAround()) return false;
         boolean any = false;
         for (Mesh.Node n : mesh.all()) {
             if (n.companion) continue;
-            Mesh.Link l = mesh.fastLink(n);
-            if (!(l instanceof UdpLink)) return false;
-            boolean shared = false;
-            for (Subnet s : subnets) shared |= !s.name.startsWith("p2p") && s.contains(((UdpLink) l).to);
-            if (!shared) return false;
+            if (!mesh.inWifi(n)) return false;
             any = true;
         }
         return any;
+    }
+
+    /** Beobachtet den WLAN-Empfang, damit der Ersatz schon steht, wenn man das Haus verlaesst. */
+    private void watchSignal() {
+        int rssi = wifi == null ? 0 : wifiManager.getConnectionInfo().getRssi();
+        long now = SystemClock.elapsedRealtime();
+        if (rssi < 0 && rssi > -127) {
+            signal = signal == 0 ? rssi : (signal * 2 + rssi) / 3;
+            if (signal < WEAK) weakSince = now;
+        } else {
+            signal = 0;
+            weakSince = 0;
+        }
+        // Erst nach einer Weile gutem Empfang entwarnen, sonst wechselt es staendig hin und her
+        if (signal > GOOD && now - weakSince > 20_000) weakSince = 0;
+        mesh.setWeak(weakSince != 0);
     }
 
     /** Gehoert die Adresse zu einem Netz, in dem dieses Geraet selbst ist? */
@@ -580,9 +607,10 @@ final class Radio {
         if (d != null) d.focusLost();
     }
 
-    boolean directBlocked() {
+    /** Verhindert etwa Quick Share die weite Verbindung? Solange eine steht, ist es kein Problem. */
+    boolean directProblem() {
         Direct d = direct;
-        return d != null && d.blocked();
+        return d != null && d.problem() && !mesh.hasAnyFastLink();
     }
 
     void retryDirect() {

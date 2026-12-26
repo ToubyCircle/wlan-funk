@@ -44,10 +44,33 @@ public class AudioTest {
         b.offer(2, marked(2));
         for (int i = 1; i <= 3; i++) assertEquals(i, b.poll()[0]);
         b.offer(5, marked(5));
-        assertNull(b.poll());
+        assertEquals(1, b.poll()[0]); // 4 fehlt: Abschnitt 3 leiser wiederholt
         assertEquals(5, b.poll()[0]);
         b.offer(4, marked(4));
         assertNull(b.poll()); // zu spaet
+    }
+
+    @Test public void bufferGrowsWhenSoundBreaksUpAndShrinksAgain() {
+        JitterBuffer b = new JitterBuffer();
+        int seq = 0;
+        for (int i = 0; i < 3; i++) b.offer(seq++, marked(1));
+        for (int i = 0; i < 3; i++) b.poll();
+        assertNull(b.poll()); // Aussetzer mitten im Sprechen
+        b.offer(seq++, marked(1));
+        assertEquals(1, b.poll()[0]);
+        for (int i = 0; i < 10; i++) b.poll(); // Ende der Durchsage
+        for (int i = 0; i < 4; i++) b.offer(seq++, marked(1));
+        assertNull(b.poll()); // legt jetzt fuenf statt drei zurueck
+        b.offer(seq++, marked(1));
+        assertEquals(1, b.poll()[0]);
+        for (int i = 0; i < 1100; i++) {
+            b.offer(seq++, marked(1));
+            b.poll();
+        }
+        while (b.poll() != null) { }
+        for (int i = 0; i < 10; i++) b.poll();
+        for (int i = 0; i < 3; i++) b.offer(seq++, marked(1));
+        assertEquals(1, b.poll()[0]); // nach ruhiger Zeit genuegen wieder drei
     }
 
     @Test public void bufferLimitsDelay() {

@@ -251,7 +251,7 @@ final class RadioPage {
             b.append(b.length() == 0 ? "" : "\n").append(c.talking ? "🟢 " : "• ").append(c.name)
                     .append(c.companion ? " (deine Uhr)" : "").append(" – Kanal ").append(c.channel).append(c.channel == channel ? " (deiner)" : "")
                     .append(c.talking ? ", spricht" : "")
-                    .append(c.bluetooth ? ", Bluetooth" : c.relays == 0 ? ", direkt" : ", über " + c.relays + " Relais");
+                    .append(c.relays == 0 ? ", direkt über " + c.way : ", über " + c.relays + " Relais");
         return b.toString();
     }
 
@@ -284,12 +284,12 @@ final class RadioPage {
         boolean near = loading || ready || u.reachable(from);
         String text = loading ? "Version " + u.version() + " wird geladen: " + u.percent() + " %"
                 : ready ? "Version " + u.version() + " installieren"
-                : !near && r.directBlocked() ? "Version " + from.versionName + " gibt es bei " + from.name + ". Antippen, um Wi-Fi Direct noch einmal zu versuchen"
+                : !near && r.directProblem() ? "Version " + from.versionName + " gibt es bei " + from.name + ". Antippen, um Wi-Fi Direct noch einmal zu versuchen"
                 : !near ? "Version " + from.versionName + " gibt es bei " + from.name + ". Geht nah zusammen, WLAN muss an sein."
                 : "Version " + from.versionName + " von " + from.name + " holen";
         if (state == Update.State.FAILED && near) text = u.problem() + "\n" + text;
         Ui.set(upgrade, text);
-        upgrade.setEnabled(!loading && (near || r.directBlocked()));
+        upgrade.setEnabled(!loading && (near || r.directProblem()));
         Ui.paint(upgrade, Ui.PANEL, near ? Ui.AMBER : Ui.PANEL);
     }
 
@@ -385,7 +385,7 @@ final class RadioPage {
         StringBuilder b = new StringBuilder();
         for (Radio.Contact c : list)
             b.append(b.length() == 0 ? "Hier: " : ", ").append(c.name).append(c.talking ? " spricht" : "")
-                    .append(c.bluetooth ? " (Bluetooth)" : c.relays == 0 ? "" : " (über " + c.relays + " Relais)");
+                    .append(c.relays == 0 ? " (" + c.way + ")" : " (über " + c.relays + " Relais)");
         if (list.isEmpty() && others > 0) b.append("Auf diesem Kanal ist sonst niemand.");
         Ui.set(contacts, b);
         Ui.show(contacts, b.length() > 0);
