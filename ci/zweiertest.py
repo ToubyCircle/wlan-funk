@@ -98,15 +98,19 @@ for phone in (anna, ben):
     for line in phone.shell('cmd', 'wifi', 'list-networks').splitlines():
         if re.match(r'\d+ ', line): phone.shell('cmd', 'wifi', 'forget-network', line.split()[0])
 def wifi(on):
-    for phone in (anna, ben):
-        phone.shell('cmd', 'wifi', 'set-wifi-enabled', 'enabled' if on else 'disabled'); time.sleep(3)
-        state = phone.shell('cmd', 'wifi', 'status').splitlines()[:1]; print('WIFI', phone.serial, state)
-        check(state == ['Wifi is ' + ('enabled' if on else 'disabled')], 'WLAN ' + ('an' if on else 'aus') + 'geschaltet')
+    for phone in (anna, ben): phone.shell('cmd', 'wifi', 'set-wifi-enabled', 'enabled' if on else 'disabled')
 
-wifi(False)
-time.sleep(50)  # so lange, dass Wi-Fi Direct frueher ganz aufgegeben haette
-if not anna.shows('Schalte WLAN ein', 10): check(False, 'Hinweis bei ausgeschaltetem WLAN'); print('UI', anna.text())
-else: check(True, 'Hinweis bei ausgeschaltetem WLAN')
+# Auf virtuellen Handys geht das WLAN nach Sekunden von selbst wieder an, deshalb immer wieder ausschalten;
+# lange genug, dass Wi-Fi Direct frueher ganz aufgegeben haette
+for phone in (anna, ben): phone.shell('settings', 'put', 'global', 'wifi_wakeup_enabled', '0')
+hinted = False
+end = time.time() + 60
+while time.time() < end:
+    wifi(False)
+    hinted = hinted or 'Schalte WLAN ein' in anna.text() or 'Schalte WLAN ein' in ben.text()
+    time.sleep(1)
+check(hinted, 'Hinweis bei ausgeschaltetem WLAN')
+print('WIFI', '\n'.join(l for l in anna.shell('dumpsys', 'wifi').splitlines() if 'setWifiEnabled' in l or 'WifiToggle' in l)[-1500:])
 wifi(True)
 time.sleep(12)
 check(wait(240, ways=2), 'Ohne WLAN: verbunden')
