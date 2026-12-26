@@ -39,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 
 /**
  * Direkte Verbindungen ohne WLAN ueber Google Nearby (meist Bluetooth), verschluesselt.
@@ -89,6 +90,7 @@ final class NearbyLinks {
     private final Context context;
     private final Mesh mesh;
     private final ConnectionsClient client;
+    private final BooleanSupplier quiet;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(); // Weiterleiten sendet ins Netz
     private final Map<String, Link> links = new ConcurrentHashMap<>();
@@ -100,8 +102,10 @@ final class NearbyLinks {
     private String hint;
     private long retryAt;
 
-    NearbyLinks(Context c, Mesh mesh) {
+    /** quiet: Wi-Fi Direct sucht gerade; beide teilen sich Antenne und Frequenz. */
+    NearbyLinks(Context c, Mesh mesh, BooleanSupplier quiet) {
         this.mesh = mesh;
+        this.quiet = quiet;
         context = c.getApplicationContext();
         client = Nearby.getConnectionsClient(context);
         maintain();
@@ -137,7 +141,10 @@ final class NearbyLinks {
         try {
             if (!advertising && now >= retryAt) advertise();
             // Waehrend eines Verbindungsaufbaus pausiert die Suche, sonst scheitert er oft
-            boolean search = pending.isEmpty() && connected.size() < WANTED && (connected.isEmpty() || now / 1000 % 60 < 20);
+            // Steht die weiter reichende Verbindung, nur noch kurz suchen: Die Bluetooth-Suche stoert sie auf 2,4 GHz
+            boolean fast = mesh.hasAnyFastLink(), alone = connected.isEmpty() && !fast;
+            boolean search = pending.isEmpty() && connected.size() < WANTED
+                    && (alone || !quiet.getAsBoolean() && now / 1000 % 60 < (fast ? 8 : 20));
             if (search && !discovering && now >= retryAt) discover();
             else if (!search && discovering) stopDiscovery();
             connectNext(now);

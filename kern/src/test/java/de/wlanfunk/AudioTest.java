@@ -87,44 +87,44 @@ public class AudioTest {
         assertTrue(high.open(150));
     }
 
-    @Test public void androidAsksOnlyOnceOrTwice() {
+    @Test public void directPausesOnlyForAWhile() {
         AskLimit a = new AskLimit();
-        for (int i = 0; i < 60; i++) { // Alltag: schnelle Antworten, ab und zu beschaeftigt
-            long t = 1000 + i * 20_000L;
+        for (int i = 0; i < 60; i++) { // schnelles "beschaeftigt", etwa bei ausgeschaltetem WLAN, sperrt nie
+            long t = 1000 + i * 5000L;
             a.request(t);
-            if (i % 3 == 0) a.failure(t + 50, true);
-            else a.success(t + 400);
+            a.failure(t + 50, true);
+            assertFalse(a.paused(t + 60));
         }
-        assertFalse(a.reached());
-        a.request(2_000_000);
-        assertTrue(a.open(2_020_000)); // Rueckfrage steht offen: nichts Neues anfordern
-        a.failure(2_020_000, true); // "Abbrechen"
-        assertTrue(a.reached());
+        long t = 2_000_000;
+        for (long pause : new long[]{300_000, 600_000, 1_200_000, 1_800_000, 1_800_000}) {
+            a.request(t);
+            assertTrue(a.open(t + 5000)); // Rueckfrage steht offen: nichts Neues anfordern
+            a.failure(t += 5000, true); // "Abbrechen"
+            assertTrue(a.paused(t + pause - 1));
+            assertFalse(a.paused(t += pause));
+        }
         a.reset();
-        a.request(3_000_000);
-        a.success(3_006_000); // "Ausschalten"
-        assertFalse(a.reached());
-        a.request(3_020_000);
-        a.success(3_026_000); // kommt wieder
-        assertTrue(a.reached());
-        a.reset();
-        a.request(4_000_000);
-        assertFalse(a.open(4_000_000 + AskLimit.FORGOTTEN + 1));
-        assertTrue(a.reached());
+        a.request(t);
+        a.success(t + 6000); // "Ausschalten"
+        assertFalse(a.paused(t + 6000));
+        assertTrue(a.touchy());
+        a.request(t);
+        assertFalse(a.open(t + AskLimit.FORGOTTEN + 1));
+        assertTrue(a.paused(t + AskLimit.FORGOTTEN + 1));
     }
 
     @Test public void coveredWindowCountsOnlyTwiceInARow() {
         AskLimit a = new AskLimit();
         a.focusLost(5);
-        for (int t = 1; t < 9; t++) {
-            a.request(t * 20_000);
-            if (t % 2 == 0) a.focusLost(t * 20_000 + 500);
-            a.success(t * 20_000 + 100);
+        for (int i = 1; i < 9; i++) {
+            a.request(i * 20_000);
+            if (i % 2 == 0) a.focusLost(i * 20_000 + 500);
+            a.success(i * 20_000 + 100);
         }
-        assertFalse(a.reached());
+        assertFalse(a.paused(161_000));
         a.request(200_000);
         a.focusLost(200_300);
-        assertTrue(a.reached());
+        assertTrue(a.paused(200_301));
     }
 
     @Test public void talkKey() {

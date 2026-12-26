@@ -158,7 +158,7 @@ final class Radio {
 
     /** Haelt auf der Uhr das WLAN an, solange das Handy nicht da ist. */
     private volatile ConnectivityManager.NetworkCallback wifiRequest;
-    private long lonely;
+    private long lonely, onlyBluetooth;
 
     Radio(Context c, int channel, int author) {
         context = c;
@@ -235,8 +235,11 @@ final class Radio {
         closeLinks();
         pair = new PairLinks(context, this, watch);
         if (watch) return; // die Uhr erreicht andere ueber das Handy oder im WLAN
-        nearby = new NearbyLinks(context, mesh);
-        if (Direct.supported(context)) direct = new Direct(context, mesh, this::allInSameWifi);
+        nearby = new NearbyLinks(context, mesh, () -> {
+            Direct d = direct;
+            return d != null && d.joining();
+        });
+        if (Direct.supported(context)) direct = new Direct(context, mesh, this::allInSameWifi, this::isWifiOn);
     }
 
     private void closeLinks() {
@@ -342,7 +345,22 @@ final class Radio {
     boolean talking() { return key.down(SystemClock.elapsedRealtime()); }
 
     /** Was der Nutzer noch einschalten muss, sonst null. */
-    String hint() { return nearby == null ? null : nearby.hint(); }
+    String hint() {
+        NearbyLinks n = nearby;
+        if (n == null) return null;
+        long now = SystemClock.elapsedRealtime();
+        boolean shortRange = mesh.isFirstOfSlowGroup() != null && !mesh.hasAnyFastLink();
+        if (!shortRange) onlyBluetooth = 0;
+        else if (onlyBluetooth == 0) onlyBluetooth = now;
+        if (direct == null) return n.hint();
+        if (!isWifiOn()) return "Schalte WLAN ein, auch wenn kein Netz da ist. Sonst reicht der Funk nur etwa 10 m. Hier antippen.";
+        if (n.hint() != null || !shortRange || now - onlyBluetooth < 45_000) return n.hint();
+        return "Nur über Bluetooth verbunden, das reicht etwa 10 m. Wi-Fi Direct "
+                + (directBlocked() ? "macht Pause, zum Versuchen hier antippen." : "wird noch aufgebaut, bleibt kurz nah beieinander.");
+    }
+
+    /** Eingeschaltet genuegt, ein Netz braucht Wi-Fi Direct nicht. */
+    boolean isWifiOn() { return wifiManager.isWifiEnabled(); }
 
     void setMuted(boolean m) { muted = m; }
 

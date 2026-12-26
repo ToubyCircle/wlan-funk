@@ -36,10 +36,11 @@ final class Direct {
     private final Random random = new Random();
     private final WifiP2pManager manager;
     private final WifiP2pManager.Channel channel;
-    private final BooleanSupplier lan;
+    private final BooleanSupplier lan, wifiOn;
     private final AskLimit limit = new AskLimit();
     private State state = State.IDLE;
-    private boolean closed, openNext = random.nextBoolean();
+    private boolean closed, openNext = random.nextBoolean(), wide, off;
+    private int joins, openErrors;
     private long until;
     private int guests;
     private String last = "";
@@ -52,9 +53,10 @@ final class Direct {
         return Build.VERSION.SDK_INT >= 29 && c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT);
     }
 
-    /** lan: Sind alle bekannten Geraete schon im selben WLAN oder Hotspot? */
-    Direct(Context c, Mesh mesh, BooleanSupplier lan) {
+    /** lan: Sind alle bekannten Geraete schon im selben WLAN oder Hotspot? wifiOn: Ist WLAN eingeschaltet? */
+    Direct(Context c, Mesh mesh, BooleanSupplier lan, BooleanSupplier wifiOn) {
         this.lan = lan;
+        this.wifiOn = wifiOn;
         context = c.getApplicationContext();
         this.mesh = mesh;
         manager = context.getSystemService(WifiP2pManager.class);
@@ -82,6 +84,18 @@ final class Direct {
     private void step() {
         handler.postDelayed(this::step, 1000);
         try {
+            // Ohne eingeschaltetes WLAN geht Wi-Fi Direct nicht; danach sofort von vorn
+            if (!wifiOn.getAsBoolean()) {
+                off = true;
+                guests = 0;
+                rest(2000);
+                return;
+            }
+            if (off) {
+                off = false;
+                last = "";
+                limit.reset();
+            }
             if (state == State.HOST || state == State.GUEST) check();
             // Neben einem gemeinsamen WLAN ist Wi-Fi Direct unnoetig; wer nur per Bluetooth da ist, schaltet es wieder ein
             if (!limit.open(now()) && lan.getAsBoolean()) {
@@ -100,6 +114,7 @@ final class Direct {
                 case JOINING:
                     manager.cancelConnect(channel, null);
                     openNext = true;
+                    joins++;
                     rest(1500);
                     break;
                 case OPENING:
@@ -109,10 +124,12 @@ final class Direct {
                     break;
                 case HOST:
                     // Nach einer Rueckfrage offen lassen, Schliessen und Oeffnen wuerde sie wieder ausloesen
-                    if (guests > 0 || limit.reached() || mesh.hasAnyFastLink()) until = now() + 15_000; // wird gebraucht
+                    // Reisst die Verbindung am Rand der Reichweite ab, kann der Gast eine Minute lang zurueckkehren
+                    if (guests > 0 || limit.touchy() || mesh.hasAnyFastLink()) until = now() + 60_000;
                     else {
                         manager.removeGroup(channel, null);
                         openNext = false;
+                        if (mesh.isFirstOfSlowGroup() != null) wide = !wide; // der andere ist da, findet uns aber nicht
                         rest(1500);
                     }
                     break;
@@ -120,7 +137,7 @@ final class Direct {
                     if (mesh.hasAnyFastLink()) until = now() + 15_000;
                     else { // Gruppe besteht noch, aber niemand antwortet
                         manager.removeGroup(channel, null);
-                        openNext = random.nextBoolean();
+                        openNext = false; // erst zurueck zum Gastgeber
                         rest(1500);
                     }
                     break;
@@ -132,7 +149,7 @@ final class Direct {
     }
 
     private void next() {
-        if (limit.reached()) {
+        if (limit.paused(now())) {
             rest(5000);
             return;
         }
@@ -147,12 +164,16 @@ final class Direct {
         boolean open = first != null ? first : openNext;
         WifiP2pConfig.Builder b = new WifiP2pConfig.Builder().setNetworkName(GROUP).setPassphrase(KEY);
         if (open) {
-            b.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ); // groessere Reichweite
+            // 2,4 GHz reicht deutlich weiter; nur wenn das Handy es nicht zulaesst, darf es selbst waehlen
+            b.setGroupOperatingBand(wide ? WifiP2pConfig.GROUP_OWNER_BAND_AUTO : WifiP2pConfig.GROUP_OWNER_BAND_2GHZ);
             enter(State.OPENING, 10_000);
             limit.request(now());
             manager.createGroup(channel, b.build(), listen("Öffnen"));
         } else {
-            enter(State.JOINING, 14_000 + random.nextInt(6000));
+            // Meist nur 2,4 GHz absuchen, das geht viel schneller; jedes dritte Mal alles
+            boolean all = joins % 3 == 2;
+            b.setGroupOperatingBand(all ? WifiP2pConfig.GROUP_OWNER_BAND_AUTO : WifiP2pConfig.GROUP_OWNER_BAND_2GHZ);
+            enter(State.JOINING, (all ? 16_000 : 11_000) + random.nextInt(5000));
             limit.request(now());
             manager.connect(channel, b.build(), listen("Beitreten"));
         }
@@ -166,6 +187,8 @@ final class Direct {
                 answered(() -> limit.failure(now(), reason == WifiP2pManager.BUSY));
                 if (closed || state != started) return;
                 last = what + ": Fehler " + reason;
+                if (started == State.OPENING && ++openErrors % 2 == 0) wide = !wide;
+                if (started == State.JOINING) joins++;
                 Log.w("wlanfunk", "Direct " + last);
                 openNext = !openNext;
                 rest(3000 + random.nextInt(4000));
@@ -174,16 +197,19 @@ final class Direct {
     }
 
     private void answered(Runnable note) {
-        boolean before = limit.reached();
+        boolean before = limit.paused(now());
         note.run();
-        if (limit.reached() && !before) Log.i("wlanfunk", "Direct pausiert, WLAN-Modul belegt");
+        if (limit.paused(now()) && !before) Log.i("wlanfunk", "Direct pausiert, WLAN-Modul belegt");
     }
 
     /** Etwas anderes als die App liegt jetzt oben, vielleicht eine Rueckfrage von Android. */
     void focusLost() { answered(() -> limit.focusLost(now())); }
 
     /** Pausiert, weil Android sonst staendig nachfragt? */
-    boolean blocked() { return limit.reached() && state == State.IDLE; }
+    boolean blocked() { return limit.paused(now()) && state == State.IDLE; }
+
+    /** Sucht gerade eine Gruppe; dabei stoert die Bluetooth-Suche. */
+    boolean joining() { return state == State.JOINING; }
 
     /** Auf ausdruecklichen Wunsch noch einmal versuchen. */
     void retry() {
@@ -200,15 +226,18 @@ final class Direct {
             if (formed && info.isGroupOwner) {
                 // Waehrend des Schliessens treffen noch Meldungen ueber die alte Gruppe ein
                 if (state != State.OPENING && state != State.HOST) return;
-                if (state != State.HOST) enter(State.HOST, 20_000 + random.nextInt(25_000));
+                // Wartet der andere schon per Bluetooth, laenger offen bleiben
+                if (state != State.HOST) enter(State.HOST, mesh.isFirstOfSlowGroup() != null ? 60_000 : 20_000 + random.nextInt(25_000));
+                openErrors = 0;
                 last = "";
                 countGuests();
             } else if (formed) {
                 if (state != State.GUEST) enter(State.GUEST, 30_000);
+                joins = 0;
                 last = "";
             } else if (state == State.HOST || state == State.GUEST) {
                 guests = 0;
-                openNext = random.nextBoolean();
+                openNext = state == State.HOST; // Rollen behalten, so finden sich beide am schnellsten wieder
                 rest(1000 + random.nextInt(3000));
             }
         });
@@ -223,7 +252,8 @@ final class Direct {
     }
 
     String diagnosis() {
-        if (blocked()) return "pausiert, das WLAN-Modul ist anderweitig belegt. Neuer Versuch: Funk aus- und einschalten";
+        if (off) return "WLAN ist ausgeschaltet";
+        if (blocked()) return "pausiert, das WLAN-Modul ist anderweitig belegt. Neuer Versuch in " + limit.minutes(now()) + " min oder beim Antippen des Hinweises";
         String s = state == State.HOST ? "Gastgeber, " + guests + " Gäste" : state == State.GUEST ? "Gast"
                 : state == State.JOINING ? "sucht" : state == State.OPENING ? "öffnet" : "wartet";
         return last.isEmpty() ? s : s + " (" + last + ")";

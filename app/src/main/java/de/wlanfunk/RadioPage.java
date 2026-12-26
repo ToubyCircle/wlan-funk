@@ -3,7 +3,10 @@ package de.wlanfunk;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -74,6 +77,12 @@ final class RadioPage {
         top.addView(contacts);
         hint = Ui.text(a, 15, Ui.AMBER);
         hint.setPadding(0, gap, 0, gap);
+        hint.setOnClickListener(v -> {
+            Radio r = RadioService.radio;
+            if (r == null) return;
+            if (!r.isWifiOn()) a.startActivity(new Intent(Build.VERSION.SDK_INT >= 29 ? Settings.Panel.ACTION_WIFI : Settings.ACTION_WIFI_SETTINGS));
+            else r.retryDirect();
+        });
         top.addView(hint);
         allow = Ui.button(a, "Funk ohne WLAN erlauben", 16);
         allow.setOnClickListener(v -> activity.askForMesh());
