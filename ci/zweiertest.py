@@ -97,10 +97,17 @@ for phone in (anna, ben):
     phone.diagnosis()
     for line in phone.shell('cmd', 'wifi', 'list-networks').splitlines():
         if re.match(r'\d+ ', line): phone.shell('cmd', 'wifi', 'forget-network', line.split()[0])
-for phone in (anna, ben): phone.shell('svc', 'wifi', 'disable')
-time.sleep(50)  # so lange, dass Wi-Fi Direct frueher aufgegeben haette
-check(anna.shows('Schalte WLAN ein', 10), 'Hinweis bei ausgeschaltetem WLAN')
-for phone in (anna, ben): phone.shell('svc', 'wifi', 'enable')
+def wifi(on):
+    for phone in (anna, ben):
+        phone.shell('cmd', 'wifi', 'set-wifi-enabled', 'enabled' if on else 'disabled'); time.sleep(3)
+        state = phone.shell('cmd', 'wifi', 'status').splitlines()[:1]; print('WIFI', phone.serial, state)
+        check(state == ['Wifi is ' + ('enabled' if on else 'disabled')], 'WLAN ' + ('an' if on else 'aus') + 'geschaltet')
+
+wifi(False)
+time.sleep(50)  # so lange, dass Wi-Fi Direct frueher ganz aufgegeben haette
+if not anna.shows('Schalte WLAN ein', 10): check(False, 'Hinweis bei ausgeschaltetem WLAN'); print('UI', anna.text())
+else: check(True, 'Hinweis bei ausgeschaltetem WLAN')
+wifi(True)
 time.sleep(12)
 check(wait(240, ways=2), 'Ohne WLAN: verbunden')
 ben.write('Ohne-Netz')
