@@ -676,7 +676,7 @@ final class Radio {
             gate.reset();
             short[] frame = new short[Adpcm.FRAME];
             Adpcm coder = new Adpcm();
-            // Die letzten 0,2 s vor dem Erkennen mitsenden, sonst fehlt der Anfang des ersten Wortes
+            // Die letzten 0,4 s vor dem Erkennen mitsenden, sonst fehlt der Anfang des ersten Wortes
             ArrayDeque<byte[]> before = new ArrayDeque<>();
             while (running && !micOff()) {
                 for (int got = 0; got < frame.length; ) {
@@ -689,7 +689,7 @@ final class Radio {
                 byte[] encoded = coder.encode(frame);
                 double level = EchoGuard.level(frame);
                 boolean echo = speaker.isEcho(now, level);
-                sending = ptt || (echo ? gate.echo() : gate.open(level)); // wer die Taste drueckt, wird immer gesendet
+                sending = ptt || (echo ? gate.echo() : gate.open(frame)); // wer die Taste drueckt, wird immer gesendet
                 if (echo) before.clear();
                 if (sending) returning.original(now, level);
                 if (sending) {
@@ -697,7 +697,7 @@ final class Radio {
                     mesh.sound(encoded);
                 } else if (!echo) {
                     before.add(encoded);
-                    if (before.size() > 10) before.poll();
+                    if (before.size() > 20) before.poll();
                 }
             }
         } finally {

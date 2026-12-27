@@ -78,36 +78,95 @@ public class AudioTest {
         for (int i = 0; i < 100; i++) b.offer(i, marked(i));
         int n = 0;
         while (b.poll() != null) n++;
-        assertTrue(n <= 12);
+        assertTrue(n <= 26);
     }
 
-    @Test public void gateOpensForSpeechOnly() {
-        VoiceGate g = new VoiceGate();
-        for (int t = 0; t < 100; t++) assertFalse(g.open(EchoGuard.level(tone(t, 100))));
-        assertTrue(g.open(EchoGuard.level(tone(0, 5000))));
-        for (int t = 0; t < 30; t++) assertTrue(g.open(EchoGuard.level(new short[Adpcm.FRAME]))); // Nachlauf
-        for (int t = 0; t < 20; t++) g.open(EchoGuard.level(new short[Adpcm.FRAME]));
-        assertFalse(g.open(EchoGuard.level(new short[Adpcm.FRAME])));
-    }
+    // ---- Spracherkennung ----
 
-    @Test public void gateLearnsSteadyNoise() {
-        VoiceGate g = new VoiceGate();
-        int open = 0;
-        for (int t = 0; t < 1000; t++) if (g.open(EchoGuard.level(tone(t, 1500)))) open++; // etwa Fahrgeraeusch
-        assertTrue("offen " + open, open < 250); // nach rund 4 s gelernt
-        assertTrue(g.open(EchoGuard.level(tone(0, 9000))));
-    }
-
-    @Test public void sensitivity() {
-        VoiceGate low = new VoiceGate(), high = new VoiceGate();
-        low.setSensitivity(VoiceGate.LOW);
-        high.setSensitivity(VoiceGate.HIGH);
-        for (int t = 0; t < 50; t++) {
-            low.open(0);
-            high.open(0);
+    /** Kuenstliche Stimme: Grundton mit Obertoenen, dessen Hoehe und Lautstaerke sich mit den Silben aendern. */
+    private static short[] voice(double seconds, double loud) {
+        short[] v = new short[(int) (seconds * 16000)];
+        double phase = 0;
+        for (int i = 0; i < v.length; i++) {
+            double t = i / 16000.0, syllable = Math.max(0, Math.sin(2 * Math.PI * 3 * t));
+            phase += 2 * Math.PI * (130 + 25 * Math.sin(2 * Math.PI * 1.3 * t)) / 16000;
+            double x = 0;
+            for (int k = 1; k <= 12; k++) x += Math.sin(k * phase) / (1 + Math.abs(k - 4) * 0.5);
+            v[i] = (short) (loud * syllable * x * 0.5);
         }
-        assertFalse(low.open(150));
-        assertTrue(high.open(150));
+        return v;
+    }
+
+    /** Anteil der Zeit, in der gesendet wuerde, nach einer Sekunde Stille. */
+    private static double sent(int sensitivity, short[] sound) {
+        VoiceGate g = new VoiceGate();
+        g.setSensitivity(sensitivity);
+        for (int i = 0; i < 50; i++) assertFalse(g.open(new short[Adpcm.FRAME]));
+        int open = 0, frames = sound.length / Adpcm.FRAME;
+        for (int i = 0; i < frames; i++)
+            if (g.open(java.util.Arrays.copyOfRange(sound, i * Adpcm.FRAME, (i + 1) * Adpcm.FRAME))) open++;
+        return open / (double) frames;
+    }
+
+    private interface Wave { double at(int i); }
+
+    private static short[] wave(Wave w) {
+        short[] s = new short[20 * 16000];
+        for (int i = 0; i < s.length; i++) s[i] = (short) Math.max(-32768, Math.min(32767, w.at(i)));
+        return s;
+    }
+
+    @Test public void gateOpensForVoiceAtEverySensitivity() {
+        for (int s = VoiceGate.LOW; s <= VoiceGate.HIGH; s++) {
+            double share = sent(s, voice(10, 3000));
+            assertTrue(s + ": " + share, share > 0.95); // den Anfang liefert der Vorlauf nach
+        }
+        assertTrue(sent(VoiceGate.HIGH, voice(10, 500)) > 0.9);
+        assertEquals(0, sent(VoiceGate.LOW, voice(10, 300)), 0); // zu leise fuer "niedrig"
+    }
+
+    @Test public void gateStaysClosedForLoudNoise() {
+        java.util.Random r = new java.util.Random(5);
+        double[] low = new double[1];
+        short[][] noises = {
+                wave(i -> 3000 * r.nextGaussian()), // Rauschen
+                wave(i -> (1 + Math.sin(i / 9000.0)) * 9 * (low[0] += 400 * r.nextGaussian() / 2 - low[0] * 0.05)), // Wind in Boeen
+                wave(i -> 9000 * r.nextGaussian() * Math.exp(-(i % 9000) / 300.0)), // Klappern, Schritte
+                wave(i -> 4000 * Math.sin(2 * Math.PI * 100 * i / 16000) + 2000 * Math.sin(2 * Math.PI * 200 * i / 16000)), // Brummen
+                wave(i -> i % 16000 < 8000 ? 5000 * Math.sin(2 * Math.PI * 1000 * i / 16000) : 0), // Piepen
+        };
+        for (int n = 0; n < noises.length; n++)
+            for (int s = VoiceGate.LOW; s <= VoiceGate.HIGH; s++) {
+                double share = sent(s, noises[n]);
+                assertTrue("Geraeusch " + n + ", Stufe " + s + ": " + share, share < 0.05);
+            }
+    }
+
+    @Test public void gateClosesAfterSentenceAndRecoversFromMuting() {
+        VoiceGate g = new VoiceGate();
+        short[] v = voice(2, 3000);
+        boolean open = false;
+        for (int i = 0; i < 95; i++) open = g.open(java.util.Arrays.copyOfRange(v, i * Adpcm.FRAME, (i + 1) * Adpcm.FRAME));
+        assertTrue(open);
+        for (int i = 0; i < 25; i++) assertTrue(g.open(new short[Adpcm.FRAME])); // Nachlauf fuer das Satzende
+        for (int i = 0; i < 25; i++) g.open(new short[Adpcm.FRAME]);
+        assertFalse(g.open(new short[Adpcm.FRAME]));
+    }
+
+    @Test public void bufferCatchesUpInPauses() {
+        JitterBuffer b = new JitterBuffer();
+        int seq = 0, waiting = 20;
+        for (int i = 0; i < 20; i++) b.offer(seq++, tone(i, 5000)); // Vorlauf auf einen Schlag
+        for (int i = 0; i < 30; i++) {
+            b.offer(seq++, tone(i, 5000));
+            assertTrue(EchoGuard.level(b.poll()) > 1000); // nichts vom Wortanfang verloren
+        }
+        for (int i = 0; i < 20; i++) {
+            b.offer(seq++, tone(i, 100));
+            b.poll();
+        }
+        while (b.poll() != null) waiting--;
+        assertTrue("Rueckstand " + (20 - waiting), 20 - waiting <= 7);
     }
 
     @Test public void directPausesOnlyForAWhile() {
@@ -175,7 +234,7 @@ public class AudioTest {
         final VoiceGate gate = new VoiceGate();
         final EchoGuard speaker = new EchoGuard(true), returning = new EchoGuard(false);
         double speak(long now, double mic) {
-            boolean sending = speaker.isEcho(now, mic) ? gate.echo() : gate.open(mic);
+            boolean sending = speaker.isEcho(now, mic) ? gate.echo() : gate.decide(mic, mic > 100 ? 120 + now / 20 % 7 * 4 : 0);
             if (sending) returning.original(now, mic);
             return sending ? mic : 0;
         }

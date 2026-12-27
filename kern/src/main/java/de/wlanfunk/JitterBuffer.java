@@ -7,8 +7,8 @@ import java.util.TreeMap;
  * Mal mehr Vorrat an und baut ihn bei guter Verbindung wieder ab. Einzelne fehlende Abschnitte werden ueberbrueckt.
  */
 final class JitterBuffer {
-    private static final int MOST = 8, CALM = 500, BRIDGE = 3;
-    private int start = 3, max = 12, starved = 5, extra;
+    private static final int MOST = 8, CALM = 500, BRIDGE = 3, QUIET = 250;
+    private int start = 3, max = 26, starved = 5, extra;
     private final TreeMap<Integer, short[]> frames = new TreeMap<>();
     private boolean buffering = true;
     private int next, misses, calm, bridged;
@@ -17,7 +17,7 @@ final class JitterBuffer {
     /** Bluetooth liefert in Schueben und braucht mehr Vorrat als WLAN. */
     synchronized void setSlow(boolean slow) {
         start = slow ? 10 : 3;
-        max = slow ? 40 : 12;
+        max = slow ? 40 : 26; // der Wortanfang kommt als Paket von bis zu 20 Abschnitten
         starved = slow ? 20 : 5;
     }
 
@@ -65,6 +65,8 @@ final class JitterBuffer {
             calm = 0;
         }
         misses = 0;
+        // Rueckstand in Sprechpausen aufholen, damit das Gespraech nicht dauerhaft verzoegert bleibt
+        while (frames.size() > start + extra + 3 && frames.containsKey(next) && EchoGuard.level(frames.get(next)) < QUIET) frames.remove(next++);
         short[] f = frames.remove(next++);
         if (f != null) {
             bridged = 0;
