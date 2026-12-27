@@ -39,10 +39,9 @@ def upgrade():
     """Anna holt sich die neuere Version direkt von Ben und installiert sie."""
     old, new = version(anna), version(ben)
     print('VERSION', old, new)
-    check(new > old and anna.shows('Jetzt holen', 40), 'Neuere Version wird angeboten')
-    check('Jetzt holen' not in ben.text(), 'Aeltere Version wird nicht angeboten')
+    check(new > old and anna.shows('von Ben holen', 40), 'Taste bleibt nach Spaeter sichtbar')
+    check('von Anna holen' not in ben.text(), 'Aeltere Version wird nicht angeboten')
     anna.shell('appops', 'set', 'de.wlanfunk', 'REQUEST_INSTALL_PACKAGES', 'allow')
-    anna.tap('Später'); check(anna.shows('von Ben holen'), 'Taste bleibt nach Spaeter sichtbar')
     anna.tap('von Ben holen')
     asked = False
     for _ in range(20):
@@ -91,6 +90,7 @@ anna.start(); time.sleep(10); calm(); anna.tap('Funk einschalten')
 anna.write('Alte-Nachricht')
 ben.start(); time.sleep(10); calm(); ben.tap('Funk einschalten')
 
+check(anna.shows('JETZT HOLEN', 200), 'Neuere Version wird von selbst angeboten'); anna.tap('SPÄTER')
 check(wait(200) == ['WLAN'], 'Gemeinsames WLAN: verbunden')
 check(ben.shows('Alte-Nachricht', 20), 'Neues Geraet erhaelt alte Nachrichten')
 upgrade()
