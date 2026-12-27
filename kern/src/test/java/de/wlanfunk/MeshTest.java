@@ -213,6 +213,65 @@ public class MeshTest {
         assertTrue("angekommen " + heard, heard > 0.88);
     }
 
+    /** Holt eine App und liefert die noetigen Sekunden, -1 bei Abbruch. */
+    private double transfer(double wifi, double direct, double bluetooth) throws Exception {
+        two();
+        quality[0] = wifi;
+        quality[1] = direct;
+        quality[2] = bluetooth;
+        byte[] apk = new byte[421_337];
+        random.nextBytes(apk);
+        new Transfer(net.get(0), () -> now).offer(apk, 60);
+        net.get(0).setVersion(60, "12.60", false);
+        Transfer t = new Transfer(net.get(1), () -> now);
+        for (int i = 0; i < 8; i++, now += 1000) beacons();
+        Mesh.Node from = net.get(1).all().get(0);
+        assertEquals(60, from.version);
+        t.fetch(from);
+        long start = now;
+        for (int i = 0; i < 40_000; i++, now += 50) {
+            if (i % 20 == 0) beacons();
+            byte[] done;
+            try {
+                done = t.step();
+            } catch (java.io.IOException e) {
+                return -1;
+            }
+            // Pakete eines Umlaufs, hoechstens so viele, wie Bluetooth schafft
+            for (int n = air.size(); n > 0; n--) air.poll().run();
+            if (done != null) {
+                assertArrayEquals(apk, done);
+                return (now - start) / 1000.0;
+            }
+        }
+        return -1;
+    }
+
+    @Test public void updateOverWifi() throws Exception { assertTrue(transfer(1, 0, 0) > 0); }
+
+    @Test public void updateOverBluetoothOnly() throws Exception {
+        double seconds = transfer(0, 0, 1);
+        assertTrue("Sekunden: " + seconds, seconds > 0 && seconds < 60);
+    }
+
+    @Test public void updateSurvivesLosses() throws Exception {
+        double seconds = transfer(0, 0.7, 0);
+        assertTrue("Sekunden: " + seconds, seconds > 0 && seconds < 120);
+    }
+
+    @Test public void updateGivesUpWithoutConnection() throws Exception {
+        two();
+        Transfer t = new Transfer(net.get(1), () -> now);
+        t.fetch(net.get(1).all().get(0));
+        boolean failed = false;
+        try {
+            for (int i = 0; i < 2000; i++, now += 50) assertTrue(t.step() == null);
+        } catch (java.io.IOException e) {
+            failed = true;
+        }
+        assertTrue(failed);
+    }
+
     @Test public void weakWifiIsAnnounced() {
         two();
         assertTrue(!net.get(1).weakAround());

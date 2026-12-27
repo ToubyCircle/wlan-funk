@@ -23,7 +23,7 @@ import java.util.Random;
 
 /** Haelt Funk und Chat am Laufen, auch bei ausgeschaltetem Display. */
 public final class RadioService extends Service {
-    private static final int PROBLEM = 3;
+    private static final int PROBLEM = 3, NEWER = 4;
     static final String CHANNEL = "channel";
     static volatile Radio radio;
     /** Ist die App gerade offen? */
@@ -108,6 +108,7 @@ public final class RadioService extends Service {
         Radio r = radio;
         if (r == null) return;
         NotificationManager nm = getSystemService(NotificationManager.class);
+        tellNewer(r, nm);
         long now = SystemClock.elapsedRealtime();
         if (!r.directProblem() || visible) nm.cancel(PROBLEM);
         else if (warned == 0 || now - warned > 900_000) {
@@ -116,6 +117,19 @@ public final class RadioService extends Service {
             String text = "Etwas belegt das WLAN-Modul, etwa ein Hotspot oder Quick Share. Schalte beides aus, sonst reicht der Funk nur etwa 10 m.";
             nm.notify(PROBLEM, new Notification.Builder(this, "problem").setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle("Weite Verbindung blockiert").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build());
+        }
+    }
+
+    /** Hat ein anderes Handy eine neuere Version, einmal darauf hinweisen; in der offenen App fragt sie selbst. */
+    private void tellNewer(Radio r, NotificationManager nm) {
+        Mesh.Node n = r.update == null ? null : r.update.newest();
+        if (visible || n == null) nm.cancel(NEWER);
+        else if (prefs(this).getInt("told", 0) < n.version) {
+            prefs(this).edit().putInt("told", n.version).apply();
+            nm.createNotificationChannel(new NotificationChannel("update", "Neue Version", NotificationManager.IMPORTANCE_HIGH));
+            nm.notify(NEWER, new Notification.Builder(this, "update").setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("Neue Version " + n.versionName).setContentText(n.name + " hat sie schon. Antippen, um sie zu holen")
                     .setContentIntent(PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build());
         }
     }

@@ -1,6 +1,7 @@
 package de.wlanfunk;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -23,7 +24,10 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private RadioPage page;
     private Installer installer;
-    private boolean installing;
+    private boolean installing, wanted;
+    /** Schon gefragte Version; die Taste bleibt danach sichtbar. */
+    private int offered;
+    private AlertDialog offer;
     private boolean meshAllowed = true;
 
     private final Runnable refresh = new Runnable() {
@@ -33,6 +37,7 @@ public final class MainActivity extends Activity {
             RadioService.unlockMic(MainActivity.this);
             page.update();
             installWhenReady();
+            offerUpdate();
             handler.postDelayed(this, 250);
         }
     };
@@ -72,12 +77,24 @@ public final class MainActivity extends Activity {
     void upgrade() {
         Radio r = RadioService.radio;
         if (r == null || r.update == null) return;
-        r.retryDirect();
         Mesh.Node from = r.update.newest();
         if (r.update.file() == null && (from == null || !r.update.reachable(from))) return; // erst verbinden
-        if (!installer.allowed()) return;
+        wanted = !installer.allowed();
+        if (wanted) return; // geht nach der Rueckkehr aus den Einstellungen von selbst weiter
         installing = true;
         if (r.update.file() == null) r.update.fetch(from);
+    }
+
+    /** Fragt einmal je Version, ob sie geholt werden soll. */
+    private void offerUpdate() {
+        Radio r = RadioService.radio;
+        Mesh.Node n = r == null || r.update == null ? null : r.update.newest();
+        if (n == null || n.version <= offered || r.talking() || !r.update.reachable(n) || r.update.state() != Update.State.NONE) return;
+        offered = n.version;
+        if (offer != null) offer.dismiss();
+        offer = new AlertDialog.Builder(this).setTitle("Neue Version " + n.versionName)
+                .setMessage(n.name + " hat eine neuere Version. Jetzt von dort holen? Dieses Handy hat " + BuildInfo.version(this) + ".")
+                .setPositiveButton("Jetzt holen", (d, w) -> upgrade()).setNegativeButton("Später", null).show();
     }
 
     private void installWhenReady() {
@@ -89,6 +106,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (offer != null) offer.dismiss();
         installer.close();
         super.onDestroy();
     }
@@ -99,6 +117,8 @@ public final class MainActivity extends Activity {
         super.onStart();
         RadioService.visible = true;
         handler.post(refresh);
+        if (wanted && getPackageManager().canRequestPackageInstalls()) upgrade();
+        wanted = false;
         // In den Einstellungen nachtraeglich erlaubt
         boolean allowed = has(Permissions.mesh());
         if (allowed && !meshAllowed && RadioService.radio != null) RadioService.radio.openLinks();

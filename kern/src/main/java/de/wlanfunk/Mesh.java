@@ -85,6 +85,7 @@ final class Mesh {
     final Chat chat = new Chat();
     /** Meldet fremde Nachrichten; true, wenn gerade geschrieben, false beim Nachholen des Verlaufs. */
     volatile BiConsumer<Chat.Message, Boolean> arrival;
+    volatile Transfer transfer;
     private volatile int author;
     private final String name;
     private final LongSupplier clock;
@@ -291,6 +292,9 @@ final class Mesh {
         for (Node n : nodes.values()) if (via == null || !covered(n, via)) reply(p, n);
     }
 
+    /** Schickt etwas nur an diesen direkten Nachbarn. */
+    synchronized void send(Node n, int type, byte[] payload) { reply(own(type, 0, 0, payload), n); }
+
     private void reply(Packet p, Node n) {
         Link l = link(n);
         if (l != null) pass(p, l);
@@ -354,6 +358,10 @@ final class Mesh {
         }
         if (p.type == Packet.WANT) {
             for (byte[] m : chat.missing(p.payload, CHAT_BYTES)) reply(own(Packet.CHAT, 0, 0, m), via);
+            return;
+        }
+        if (p.type == Packet.REQUEST || p.type == Packet.DATA) {
+            if (transfer != null) transfer.receive(p, via);
             return;
         }
         if (p.origin == id || departed.contains(p.origin)) return;

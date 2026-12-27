@@ -34,7 +34,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
-import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -584,21 +583,6 @@ final class Radio {
     boolean isLocal(InetAddress a) {
         for (Subnet s : subnets) if (s.contains(a)) return true;
         return false;
-    }
-
-    /** Verbindung zum Laden einer neuen Version, ueber denselben Weg wie der Funk. */
-    Socket dial(Mesh.Node n) throws IOException {
-        Mesh.Link l = mesh.fastLink(n);
-        if (!(l instanceof UdpLink)) throw new IOException("nicht direkt verbunden");
-        InetAddress to = ((UdpLink) l).to;
-        Socket s = new Socket();
-        Network w = wifi;
-        for (Subnet net : subnets) if (w != null && net.wifi && net.contains(to)) {
-            w.bindSocket(s);
-            break;
-        }
-        s.connect(new InetSocketAddress(to, PORT), 8000);
-        return s;
     }
 
     /** Das App-Fenster ist nicht mehr oben. */

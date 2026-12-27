@@ -42,7 +42,7 @@ Auf Tablets, aufgeklappten Foldables und im Querformat steht die Bedienung links
 
 ## Neue Versionen
 
-Hat ein anderes Handy eine neuere App, erscheint die Taste „Version … holen“. Sie lädt die App direkt von diesem Handy über Wi-Fi Direct oder WLAN, ohne Internet, und Android fragt vor der Installation nach. Angenommen wird nur eine neuere App mit demselben Schlüssel (`Update.java`). Menü ⋮ → Version vergleicht alle Geräte. Danach App öffnen und Funk wieder einschalten.
+Hat ein anderes Handy eine neuere App, erscheint die Taste „Version … holen“. Beim ersten Mal fragt die App auch von selbst. Sie lädt direkt von diesem Handy über die bestehende Verbindung, auch über Bluetooth, ohne Internet, und Android fragt vor der Installation nach. Angenommen wird nur eine neuere App mit demselben Schlüssel (`Update.java`, `Transfer.java`). Menü ⋮ → Version vergleicht alle Geräte. Danach App öffnen und Funk wieder einschalten.
 
 Die Versionsprüfung gibt es seit 11.40; ältere Apps müssen einmal von Hand aktualisiert werden. Die Uhren-App meldet nur, dass sie veraltet ist.
 
