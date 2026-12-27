@@ -364,10 +364,10 @@ final class Radio {
         else if (onlyBluetooth == 0) onlyBluetooth = now;
         if (direct == null) return n.hint();
         if (!isWifiOn()) return "Schalte WLAN ein, auch wenn kein Netz da ist. Sonst reicht der Funk nur etwa 10 m. Hier antippen.";
-        if (directProblem()) return "Etwas blockiert die weite Verbindung (Wi-Fi Direct), oft Quick Share oder ein Hotspot. Schalte beides aus und tippe dann hier.";
+        if (directProblem()) return "Etwas blockiert die weite Verbindung (Wi-Fi Direct), etwa ein Hotspot oder Quick Share. Schalte beides aus und tippe dann hier. Fragt Android, ob es etwas ausschalten soll, wähle „Ausschalten“.";
         if (n.hint() != null || !shortRange || now - onlyBluetooth < 45_000) return n.hint();
         return "Nur über Bluetooth verbunden, das reicht etwa 10 m. Bleibt kurz nah beieinander, Wi-Fi Direct wird aufgebaut."
-                + (now - onlyBluetooth > 120_000 ? " Dauert es länger, schaltet auf allen Handys Quick Share und Hotspot aus." : "");
+                + (now - onlyBluetooth > 120_000 ? " Dauert es länger, schaltet auf allen Handys Hotspot und Quick Share aus." : "");
     }
 
     /** Eingeschaltet genuegt, ein Netz braucht Wi-Fi Direct nicht. */

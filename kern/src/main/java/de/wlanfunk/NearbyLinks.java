@@ -42,7 +42,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 
 /**
- * Direkte Verbindungen ohne WLAN ueber Google Nearby (meist Bluetooth), verschluesselt.
+ * Direkte Verbindungen ohne WLAN ueber Google Nearby, verschluesselt und nur ueber Bluetooth (setLowPower): Sonst sucht Nearby auf
+ * neueren Handys auch ueber Wi-Fi Aware. Das vertraegt sich nicht mit unserem Wi-Fi Direct, und das System fragt, was von beiden es
+ * ausschalten soll („Freigabe ausschalten?“, „Wi-Fi Direct ausschalten?“).
  * Ein Handy haelt nur wenige davon gleichzeitig; weiter entfernte Geraete erreicht das Mesh ueber Relais.
  */
 @SuppressLint("MissingPermission") // fehlt eine, meldet Google einen Fehler, den die Diagnose zeigt
@@ -157,7 +159,7 @@ final class NearbyLinks {
         advertising = true;
         client.startAdvertising(Integer.toHexString(mesh.id), SERVICE, lifecycle,
                         new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER)
-                                .setConnectionType(ConnectionType.NON_DISRUPTIVE).build()) // das WLAN gehoert Wi-Fi Direct
+                                .setConnectionType(ConnectionType.NON_DISRUPTIVE).setLowPower(true).build()) // das WLAN gehoert Wi-Fi Direct
                 .addOnSuccessListener(v -> note("sichtbar"))
                 .addOnFailureListener(e -> {
                     advertising = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING;
@@ -171,7 +173,7 @@ final class NearbyLinks {
         discovering = true;
         found.clear();
         client.startDiscovery(SERVICE, discovery,
-                        new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                        new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).setLowPower(true).build())
                 .addOnSuccessListener(v -> note("sucht"))
                 .addOnFailureListener(e -> {
                     discovering = code(e) == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING;
@@ -199,7 +201,7 @@ final class NearbyLinks {
             stopDiscovery();
             note("verbinde mit " + Integer.toHexString(d.node));
             client.requestConnection(Integer.toHexString(mesh.id), endpoint, lifecycle,
-                    new ConnectionOptions.Builder().setConnectionType(ConnectionType.NON_DISRUPTIVE).build()).addOnFailureListener(e -> {
+                    new ConnectionOptions.Builder().setConnectionType(ConnectionType.NON_DISRUPTIVE).setLowPower(true).build()).addOnFailureListener(e -> {
                 pending.remove(endpoint);
                 report("Anfrage", e);
             });

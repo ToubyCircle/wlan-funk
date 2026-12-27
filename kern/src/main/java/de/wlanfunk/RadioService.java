@@ -113,7 +113,7 @@ public final class RadioService extends Service {
         else if (warned == 0 || now - warned > 900_000) {
             warned = now;
             nm.createNotificationChannel(new NotificationChannel("problem", "Verbindungsprobleme", NotificationManager.IMPORTANCE_HIGH));
-            String text = "Oft liegt es an Quick Share oder einem Hotspot. Schalte beides aus, sonst reicht der Funk nur etwa 10 m.";
+            String text = "Etwas belegt das WLAN-Modul, etwa ein Hotspot oder Quick Share. Schalte beides aus, sonst reicht der Funk nur etwa 10 m.";
             nm.notify(PROBLEM, new Notification.Builder(this, "problem").setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle("Weite Verbindung blockiert").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
                     .setContentIntent(PendingIntent.getActivity(this, 0, open(this), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build());
