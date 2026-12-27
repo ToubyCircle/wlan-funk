@@ -205,6 +205,7 @@ final class Radio {
         launch(() -> receiveLoop(true), "empfang-wlan");
         launch(() -> receiveLoop(false), "empfang-direkt");
         launch(this::beaconLoop, "suche");
+        launch(this::guardLoop, "waechter");
         launch(this::playLoop, "wiedergabe");
         launch(this::micLoop, "mikrofon");
         if (!watch) update = new Update(context, this);
@@ -452,7 +453,7 @@ final class Radio {
                 }
             } catch (IOException e) {
                 if (running && !"Socket closed".equals(e.getMessage())) lastError = "Empfang: " + e.getMessage();
-                pause(300); // Netzwechsel oder Port belegt: neu versuchen
+                pause(String.valueOf(e.getMessage()).contains("closed") ? 30 : 300); // Netzwechsel oder Port belegt: neu versuchen
             }
         }
     }
@@ -514,7 +515,7 @@ final class Radio {
         for (Contact c : everyone()) b.append(c.name).append(": ").append(c.way.isEmpty() ? c.relays + " Relais" : c.way).append('\n');
         for (Subnet s : subnets) b.append("Netz ").append(s.name).append(": ").append(s.text).append('\n');
         b.append("Gesendet ").append(sent).append(", empfangen WLAN ").append(wifiIn).append(", direkt ").append(localIn)
-                .append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
+                .append(renewed.get() > 0 ? ", " + renewed + "-mal hing das Senden" : "").append("\nLetzter Absender: ").append(lastSender).append("\nLetzter Fehler: ").append(lastError)
                 .append("\nGeräte: ").append(mesh.onChannel().size()).append(" auf Kanal, ")
                 .append(mesh.onOtherChannels()).append(" andere\n\n");
         PairLinks p = pair;
@@ -558,19 +559,54 @@ final class Radio {
         if (socket == null) return;
         try {
             DatagramPacket d = new DatagramPacket(data, data.length, to, PORT);
-            if (viaWifi) socket.send(d);
-            else synchronized (steering) {
+            if (viaWifi) synchronized (wifiSending) {
+                transmit(wifiSending, socket, d);
+            } else synchronized (steering) {
                 steer(socket, index);
-                socket.send(d);
+                transmit(steering, socket, d);
             }
             sent.incrementAndGet();
         } catch (IOException e) {
             // Kein erneuter Versuch: verlorene Pakete werden als kurze Stille wiedergegeben
-            lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
+            if (!socket.isClosed()) lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
         }
     }
 
-    private final Object steering = new Object();
+    /** Seit wann ein Sendeversuch laeuft, 0 ohne. */
+    private static final class Sending { volatile long since; }
+    private final Sending wifiSending = new Sending(), steering = new Sending();
+    private final AtomicInteger renewed = new AtomicInteger();
+
+    private static void transmit(Sending on, DatagramSocket socket, DatagramPacket d) throws IOException {
+        on.since = SystemClock.elapsedRealtime();
+        try {
+            socket.send(d);
+        } finally {
+            on.since = 0;
+        }
+    }
+
+    /**
+     * Manchmal gibt der WLAN-Treiber Pakete nie frei. Ist der Puffer des Sockets damit voll, haengt das Senden fuer immer, auch in einer
+     * neuen Gruppe, und mit ihm der ganze Funk. Ein neuer Socket hat wieder Platz; der Empfang oeffnet ihn.
+     */
+    private void guardLoop() {
+        while (running) {
+            unblock(wifiSending, wifiSocket);
+            unblock(steering, localSocket);
+            pause(250);
+        }
+    }
+
+    private void unblock(Sending on, DatagramSocket socket) {
+        long since = on.since;
+        if (since == 0 || SystemClock.elapsedRealtime() - since < 500) return;
+        on.since = 0;
+        Log.w("wlanfunk", "Senden haengt, neuer Socket");
+        renewed.incrementAndGet();
+        closeSocket(socket);
+    }
+
     private DatagramSocket steered;
     private int steeredTo;
 
