@@ -99,6 +99,8 @@ final class NearbyLinks {
     private final Map<String, Found> found = new HashMap<>();
     private final Map<String, Attempt> pending = new HashMap<>();
     private final Map<String, Integer> connected = new HashMap<>();
+    /** Seit wann ein per Bluetooth verbundenes Geraet auch stabil ueber WLAN oder Wi-Fi Direct zu erreichen ist. */
+    private final Map<String, Long> spare = new HashMap<>();
     private final List<String> history = new ArrayList<>();
     private boolean advertising, discovering, closed;
     private String hint;
@@ -150,6 +152,7 @@ final class NearbyLinks {
             if (search && !discovering && now >= retryAt) discover();
             else if (!search && discovering) stopDiscovery();
             connectNext(now);
+            release(now);
         } catch (RuntimeException e) {
             report("Start", e);
         }
@@ -206,6 +209,27 @@ final class NearbyLinks {
                 report("Anfrage", e);
             });
             return;
+        }
+    }
+
+    /**
+     * Steht die weiter reichende Verbindung eine Weile, wird Bluetooth getrennt: Beide funken auf 2,4 GHz, und es stoert sie.
+     * Reisst sie ab, findet die Suche den anderen wieder.
+     */
+    private void release(long now) {
+        for (Map.Entry<String, Integer> c : new ArrayList<>(connected.entrySet())) {
+            String endpoint = c.getKey();
+            if (!mesh.hasSteadyFastLink(c.getValue())) {
+                spare.remove(endpoint);
+                continue;
+            }
+            Long since = spare.putIfAbsent(endpoint, now);
+            if (since == null || now - since < 20_000) continue;
+            spare.remove(endpoint);
+            connected.remove(endpoint);
+            links.remove(endpoint);
+            client.disconnectFromEndpoint(endpoint);
+            note("getrennt, WLAN steht");
         }
     }
 

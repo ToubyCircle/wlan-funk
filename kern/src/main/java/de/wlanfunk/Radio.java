@@ -83,7 +83,7 @@ final class Radio {
         @Override public void send(byte[] data) { Radio.this.send(data, to); }
         @Override public int rank() {
             for (Subnet s : subnets) if (s.contains(to)) return s.direct ? Mesh.DIRECT : Mesh.WLAN;
-            return Mesh.WLAN;
+            return Mesh.DIRECT; // Netz noch unbekannt: Nur ein sicher erkanntes WLAN darf Wi-Fi Direct ueberfluessig machen
         }
     }
 
@@ -98,7 +98,8 @@ final class Radio {
             own = number(a.getAddress());
             address = own & mask;
             this.name = name;
-            direct = name.startsWith("p2p");
+            // Android gibt Wi-Fi Direct immer dieses Netz; die Schnittstelle heisst nicht auf jedem Handy p2p
+            direct = !wifi && (name.startsWith("p2p") || address >>> 8 == 0xC0A831); // 192.168.49.x
             text = a.getAddress().getHostAddress() + "/" + a.getNetworkPrefixLength();
             broadcast = a.getBroadcast();
             this.wifi = wifi;

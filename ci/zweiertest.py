@@ -64,6 +64,17 @@ def upgrade():
     check(wait(200) and anna.shows('Alte-Nachricht', 30), 'Nach dem Update wieder verbunden, Chat ist wieder da')
     check('holen' not in anna.text(), 'Kein Update mehr angeboten')
 
+def steady(what):
+    """Bleibt Wi-Fi Direct zwei Minuten ohne Wechsel und ohne Neuaufbau?"""
+    end = time.time() + 150
+    while connected() != 'Wi-Fi Direct' and time.time() < end: time.sleep(3)
+    for d in (anna, ben): d.adb('logcat', '-c')
+    ways, end = [], time.time() + 120
+    while time.time() < end: ways.append(connected()); time.sleep(5)
+    rebuilt = [l for d in (anna, ben) for l in d.adb('logcat', '-d', '-s', 'wlanfunk').splitlines() if 'Direct ' in l and '->' in l]
+    print('WEGE', ways, 'NEUAUFBAU', rebuilt)
+    check(ways and set(ways) == {'Wi-Fi Direct'} and not rebuilt, what)
+
 def wait(seconds, ways=1):
     """Wartet, bis die genannte Zahl verschiedener Wege genutzt wurde."""
     start, seen = time.time(), []
@@ -115,6 +126,7 @@ print('WIFI', '\n'.join(l for l in anna.shell('dumpsys', 'wifi').splitlines() if
 wifi(True)
 time.sleep(12)
 check('Wi-Fi Direct' in wait(240, ways=2), 'Ohne WLAN: verbunden ueber Wi-Fi Direct')
+steady('Wi-Fi Direct bleibt stehen')
 ben.write('Ohne-Netz')
 check(anna.shows('Ohne-Netz', 30), 'Nachricht ohne WLAN')
 anna.tap('Funk ausschalten'); time.sleep(3); anna.tap('Funk einschalten')

@@ -194,6 +194,20 @@ public class MeshTest {
         assertArrayEquals(new int[]{250, 0, 0}, used);
     }
 
+    @Test public void lossyDirectStaysAheadOfPerfectBluetooth() {
+        two();
+        quality[0] = 0;
+        quality[1] = 0.8;
+        threeWays(10);
+        int direct = 0;
+        for (int i = 0; i < 120; i++) {
+            double heard = threeWays(1);
+            if (net.get(0).rank(net.get(0).all().get(0)) == Mesh.DIRECT) direct++;
+            if (i > 0) assertTrue("angekommen " + heard, heard > 0.9); // Bluetooth fuellt die Luecken
+        }
+        assertTrue("Wi-Fi Direct " + direct, direct >= 117);
+    }
+
     @Test public void shakyWaysHelpEachOther() {
         two();
         quality[0] = 0.5;

@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.util.ArrayDeque;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 
@@ -41,7 +42,9 @@ final class Direct {
     private State state = State.IDLE;
     private boolean closed, openNext = random.nextBoolean(), wide, off;
     private int joins, openErrors, errors;
-    private long until;
+    private long until, lanSince;
+    private final ArrayDeque<String> history = new ArrayDeque<>();
+    private long entered;
     private int guests;
     private String last = "";
 
@@ -74,9 +77,23 @@ final class Direct {
     private static long now() { return SystemClock.elapsedRealtime(); }
 
     private void enter(State s, long duration) {
-        if (s != state) Log.i("wlanfunk", "Direct " + state + " -> " + s);
+        if (s != state) {
+            Log.i("wlanfunk", "Direct " + state + " -> " + s);
+            if (s == State.HOST || s == State.GUEST) note(s == State.HOST ? "geöffnet" : "beigetreten");
+            else if (state == State.HOST || state == State.GUEST) note("beendet: " + why);
+            why = "abgerissen";
+        }
+        if (s != state) entered = now();
         state = s;
         until = now() + duration;
+    }
+
+    /** Warum die Gruppe gleich endet; ohne Angabe ist sie abgerissen. */
+    private String why = "abgerissen";
+
+    private void note(String text) {
+        history.add(java.time.LocalTime.now().withNano(0) + " " + text);
+        if (history.size() > 8) history.poll();
     }
 
     private void rest(long duration) { enter(State.IDLE, duration); }
@@ -87,6 +104,7 @@ final class Direct {
             // Ohne eingeschaltetes WLAN geht Wi-Fi Direct nicht; danach sofort von vorn
             if (!wifiOn.getAsBoolean()) {
                 off = true;
+                why = "WLAN aus";
                 guests = errors = 0;
                 rest(2000);
                 return;
@@ -98,12 +116,27 @@ final class Direct {
             }
             if (state == State.HOST || state == State.GUEST) check();
             // Neben einem gemeinsamen WLAN ist Wi-Fi Direct unnoetig; wer nur per Bluetooth da ist, schaltet es wieder ein
-            if (!limit.open(now()) && lan.getAsBoolean()) {
+            // Eine bestehende Gruppe erst schliessen, wenn das WLAN sich eine Weile bewaehrt hat
+            if (!lan.getAsBoolean()) lanSince = 0;
+            else if (lanSince == 0) lanSince = now();
+            boolean formed = state == State.HOST || state == State.GUEST;
+            if (!limit.open(now()) && lanSince != 0 && now() - lanSince >= (formed ? 15_000 : 0)) {
+                why = "gemeinsames WLAN";
                 if (state == State.JOINING) manager.cancelConnect(channel, null);
                 else if (state != State.IDLE) manager.removeGroup(channel, null);
                 guests = errors = 0;
                 last = "";
                 rest(5000);
+                return;
+            }
+            // Haben sich beide erst inzwischen ueber Bluetooth gefunden, stehen die Rollen fest: nicht auf das Ende des Versuchs warten
+            Boolean first = limit.open(now()) ? null : mesh.isFirstOfSlowGroup();
+            if (first != null && now() - entered > 3000 && (state == State.JOINING && first || state == State.HOST && guests == 0 && !first && !mesh.hasAnyFastLink())) {
+                why = "Rollentausch";
+                if (state == State.JOINING) manager.cancelConnect(channel, null);
+                else manager.removeGroup(channel, null);
+                openNext = first;
+                rest(700);
                 return;
             }
             if (now() < until || limit.open(now())) return; // auf eine Rueckfrage von Android warten
@@ -127,6 +160,7 @@ final class Direct {
                     // Reisst die Verbindung am Rand der Reichweite ab, kann der Gast eine Minute lang zurueckkehren
                     if (guests > 0 || limit.touchy() || mesh.hasAnyFastLink()) until = now() + 60_000;
                     else {
+                        why = "niemand gekommen";
                         manager.removeGroup(channel, null);
                         openNext = false;
                         if (mesh.isFirstOfSlowGroup() != null) wide = !wide; // der andere ist da, findet uns aber nicht
@@ -136,6 +170,7 @@ final class Direct {
                 case GUEST:
                     if (mesh.hasAnyFastLink()) until = now() + 15_000;
                     else { // Gruppe besteht noch, aber niemand antwortet
+                        why = "keine Antwort";
                         manager.removeGroup(channel, null);
                         openNext = false; // erst zurueck zum Gastgeber
                         rest(1500);
@@ -245,7 +280,7 @@ final class Direct {
             } else if (state == State.HOST || state == State.GUEST) {
                 guests = 0;
                 openNext = state == State.HOST; // Rollen behalten, so finden sich beide am schnellsten wieder
-                rest(1000 + random.nextInt(3000));
+                rest(openNext ? 500 : 1500 + random.nextInt(1500));
             }
         });
     }
@@ -263,7 +298,7 @@ final class Direct {
         if (blocked()) return "pausiert, das WLAN-Modul ist belegt, etwa durch Quick Share oder einen Hotspot. Neuer Versuch in " + limit.minutes(now()) + " min oder beim Antippen des Hinweises";
         String s = state == State.HOST ? "Gastgeber, " + guests + " Gäste" : state == State.GUEST ? "Gast"
                 : state == State.JOINING ? "sucht" : state == State.OPENING ? "öffnet" : "wartet";
-        return last.isEmpty() ? s : s + " (" + last + ")";
+        return (last.isEmpty() ? s : s + " (" + last + ")") + (history.isEmpty() ? "" : "\n" + String.join("\n", history));
     }
 
     void close() {

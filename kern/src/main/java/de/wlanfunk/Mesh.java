@@ -188,6 +188,13 @@ final class Mesh {
         return n != null && fastLink(n) != null;
     }
 
+    /** Ebenso, und ohne Aussetzer? */
+    boolean hasSteadyFastLink(int nodeId) {
+        Node n = nodes.get(nodeId);
+        Link l = n == null ? null : fastLink(n);
+        return l != null && !shaky(n, l);
+    }
+
     boolean hasAnyFastLink() {
         for (Node n : nodes.values()) if (!n.companion && hasFastLink(n.id)) return true;
         return false;
@@ -210,8 +217,9 @@ final class Mesh {
 
     private Link link(Node n) {
         long now = clock.getAsLong();
-        for (int r = 0; r < RANKS; r++) if (now - n.heard.get(r) < FRESH && now >= n.shakyUntil.get(r) && live(n, r) != null) return live(n, r);
-        for (int r = 0; r < RANKS; r++) if (now - n.heard.get(r) < FRESH && live(n, r) != null) return live(n, r);
+        // Bluetooth erst, wenn beide anderen ganz weg sind: Es reicht nicht so weit. Bei Aussetzern hilft es nur mit, siehe speak
+        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && now >= n.shakyUntil.get(r) && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && live(n, r) != null) return live(n, r);
         for (int r = 0; r < RANKS; r++) if (live(n, r) != null) return live(n, r);
         return null;
     }
