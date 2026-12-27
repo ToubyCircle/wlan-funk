@@ -551,7 +551,7 @@ final class Radio {
         for (Subnet s : subnets)
             if (s.contains(to)) {
                 viaWifi = s.wifi;
-                index = s.index;
+                if (s.direct || shielded) index = s.index; // sonst waehlt Android selbst richtig
                 break;
             }
         DatagramSocket socket = viaWifi ? wifiSocket : localSocket;

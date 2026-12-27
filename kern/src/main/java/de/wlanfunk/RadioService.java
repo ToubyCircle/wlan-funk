@@ -1,5 +1,6 @@
 package de.wlanfunk;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -156,14 +157,17 @@ public final class RadioService extends Service {
             return true;
         }
         int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+        // Sonst findet sich bei ausgeschaltetem Display niemand wieder
+        int place = mayLocate(this) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
+        located = place != 0 && visible;
         if (Build.VERSION.SDK_INT == 29) {
-            startForeground(1, n, type);
+            startForeground(1, n, type | place);
             return true;
         }
         // Android 11 bis 13 liefern aus dem Hintergrund nur Stille, ab 14 kommt ein Fehler
         if (Build.VERSION.SDK_INT >= 34 || visible) {
             try {
-                startForeground(1, n, type | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                startForeground(1, n, type | place | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
                 return true;
             } catch (SecurityException e) {
                 Log.i("wlanfunk", "Start ohne Mikrofon: " + e.getMessage());
@@ -173,11 +177,18 @@ public final class RadioService extends Service {
         return false;
     }
 
-    /** Holt das Mikrofon nach, sobald die App offen ist; tut sonst nichts. */
-    static void unlockMic(Context c) { if (radio != null && radio.isMicLocked()) start(c); }
+    /** Laeuft der Dienst schon mit Standort? Das geht nur, wenn die App beim Anmelden offen und die Berechtigung erteilt ist. */
+    private static volatile boolean located;
+
+    private static boolean mayLocate(Context c) { return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
+
+    private static boolean incomplete(Context c) { return radio != null && (radio.isMicLocked() || Build.VERSION.SDK_INT >= 29 && !located && mayLocate(c)); }
+
+    /** Holt Mikrofon und Standort nach, sobald die App offen ist; tut sonst nichts. */
+    static void complete(Context c) { if (incomplete(c)) start(c); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (radio != null && radio.isMicLocked()) radio.setMicLocked(!showNotice());
+        if (incomplete(this)) radio.setMicLocked(!showNotice());
         return START_NOT_STICKY; // nach einem Abbruch nicht unbemerkt mit offenem Mikrofon neu starten
     }
 

@@ -120,11 +120,12 @@ def radio():
     far = True; check(phone.shows('Ferngeraet (über 1 Relais)'), 'Entferntes Geraet ueber Relais sichtbar')
     tap('Handys verbunden'); check(phone.shows('Testgerät – Kanal 1 (deiner), direkt') and phone.shows('Ferngeraet – Kanal 1 (deiner), über 1 Relais'), 'Liste aller Teilnehmer')
     phone.shell('input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); far = False
-    phone.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(20)
+    phone.shell('input', 'keyevent', 'KEYCODE_SLEEP'); time.sleep(70)  # lange genug fuer eine Bluetooth-Suche
     n = len(count(1, 4)); check(n >= 3, f'Display aus: Funk laeuft weiter ({n} Kennungen in 4 s)')
     phone.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); phone.shell('wm', 'dismiss-keyguard'); time.sleep(2)
     d = phone.diagnosis()
     check('Fehlt:' not in d and 'sichtbar' in d, 'Nearby laeuft, alle Berechtigungen da')
+    check('MISSING_PERMISSION' not in d, 'Bluetooth-Suche auch bei ausgeschaltetem Display')
     tap('Funk ausschalten'); check(phone.shows('Funk einschalten') and not count(2, 3), 'Ausschalten')
 
 def message(number, channel, name, text, flags=4):

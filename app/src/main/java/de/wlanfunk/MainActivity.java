@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
         @Override public void run() {
             Radio r = RadioService.radio;
             setVolumeControlStream(r == null ? AudioManager.STREAM_MUSIC : r.volumeStream());
-            RadioService.unlockMic(MainActivity.this);
+            RadioService.complete(MainActivity.this);
             page.update();
             installWhenReady();
             offerUpdate();

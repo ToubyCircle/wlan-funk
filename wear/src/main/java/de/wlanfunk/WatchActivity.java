@@ -43,7 +43,7 @@ public final class WatchActivity extends Activity {
         @Override public void run() {
             Radio r = RadioService.radio;
             setVolumeControlStream(r == null ? AudioManager.STREAM_MUSIC : r.volumeStream());
-            RadioService.unlockMic(WatchActivity.this);
+            RadioService.complete(WatchActivity.this);
             update();
             handler.postDelayed(this, 400);
         }

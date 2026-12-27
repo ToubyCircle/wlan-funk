@@ -75,6 +75,28 @@ def steady(what):
     print('WEGE', ways, 'NEUAUFBAU', rebuilt)
     check(ways and set(ways) == {'Wi-Fi Direct'} and not rebuilt, what)
 
+def asleep():
+    """Findet sich nach einem Abriss alles wieder, waehrend beide Displays aus sind?"""
+    for d in (anna, ben): d.shell('input', 'keyevent', 'KEYCODE_SLEEP')
+    time.sleep(10)
+    for d in (anna, ben): d.adb('logcat', '-c')
+    for _ in range(8):
+        wifi(False); time.sleep(1)
+    wifi(True)
+    def state(d):
+        lines = [l for l in d.adb('logcat', '-d', '-s', 'wlanfunk').splitlines() if 'Direct ' in l and '->' in l]
+        return lines[-1].split('-> ')[1].strip() if lines else ''
+    start, both, held = time.time(), [], 0
+    while time.time() - start < 180 and held < 5:
+        both = sorted(state(d) for d in (anna, ben))
+        held = held + 1 if both == ['GUEST', 'HOST'] else 0
+        time.sleep(3)
+    print('DISPLAY AUS', both, 'nach', int(time.time() - start), 's')
+    for d in (anna, ben): d.shell('input', 'keyevent', 'KEYCODE_WAKEUP'); d.shell('wm', 'dismiss-keyguard')
+    check(held == 5, 'Wi-Fi Direct findet sich auch bei ausgeschalteten Displays wieder')
+    time.sleep(3)
+    check(connected() == 'Wi-Fi Direct' or wait(60) == ['Wi-Fi Direct'], 'Danach verbunden')
+
 def wait(seconds, ways=1):
     """Wartet, bis die genannte Zahl verschiedener Wege genutzt wurde."""
     start, seen = time.time(), []
@@ -127,6 +149,7 @@ wifi(True)
 time.sleep(12)
 check('Wi-Fi Direct' in wait(240, ways=2), 'Ohne WLAN: verbunden ueber Wi-Fi Direct')
 steady('Wi-Fi Direct bleibt stehen')
+asleep()
 ben.write('Ohne-Netz')
 check(anna.shows('Ohne-Netz', 30), 'Nachricht ohne WLAN')
 anna.tap('Funk ausschalten'); time.sleep(3); anna.tap('Funk einschalten')
