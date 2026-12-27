@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,11 @@ final class Mesh {
         volatile boolean watch;
         private volatile int relays;
         private volatile Set<Integer> neighbours = Collections.emptySet();
+        /** Wen dieses Geraet auf welchen Wegen hoert (HEARS) und wo etwas verloren geht (LOSES); null bei Versionen bis 12.56. */
+        private volatile Map<Integer, Integer> ways;
+        /** Hat es eine Gruppe von Wi-Fi Direct offen, und kann es das? bad: von wem dort nichts ankommt; siehe opener. */
+        private volatile boolean host, ready = true;
+        private volatile int bad;
         /** Meldet dieses Geraet schwachen WLAN-Empfang? */
         volatile boolean weak;
         private final AtomicReferenceArray<Link> links = new AtomicReferenceArray<>(RANKS);
@@ -99,6 +105,11 @@ final class Mesh {
     private volatile byte[] version;
     private volatile boolean weak;
     private Packet last, beforeLast;
+    private static final int LOSES = 4; // Merkmale in ways: Bit rank = hoert, Bit rank + 4 = mit Aussetzern
+    /** Hat dieses Geraet eine Gruppe von Wi-Fi Direct offen, und kann es das? */
+    volatile boolean hosting, ready;
+    private volatile int bad;
+    private volatile long badSince;
 
     /** id gilt fuer diese Sitzung, author kennzeichnet dauerhaft die eigenen Nachrichten. */
     Mesh(int id, int author, String name, int channel, LongSupplier clock) {
@@ -158,10 +169,18 @@ final class Mesh {
     /** Zahl der Geraete dazwischen, 0 bei direkter Verbindung. */
     int relays(Node n) { return link(n) != null ? 0 : n.relays; }
 
-    /** Direkter Weg ueber WLAN oder Wi-Fi Direct, oder null. */
+    /** Direkter Weg ueber WLAN oder Wi-Fi Direct, der in beide Richtungen geht, oder null. */
     Link fastLink(Node n) {
-        Link l = live(n, WLAN);
-        return l != null ? l : live(n, DIRECT);
+        for (int r = 0; r < BLUETOOTH; r++) if (confirmed(n, r) && live(n, r) != null) return live(n, r);
+        return null;
+    }
+
+    /** Hoert das andere Geraet uns auf diesem Weg? Dass wir es hoeren, sagt darueber nichts. */
+    private boolean confirmed(Node n, int rank) { return n.ways == null || (reported(n) >> rank & 1) != 0; }
+
+    private int reported(Node n) {
+        Map<Integer, Integer> w = n.ways;
+        return w == null ? 0 : w.getOrDefault(id, 0);
     }
 
     /** Welcher Weg gerade benutzt wird, -1 ohne direkten. */
@@ -180,7 +199,13 @@ final class Mesh {
     }
 
     /** Ist das Geraet ueber dasselbe WLAN oder denselben Hotspot erreichbar? */
-    boolean inWifi(Node n) { return live(n, WLAN) != null; }
+    boolean inWifi(Node n) { return live(n, WLAN) != null && confirmed(n, WLAN); }
+
+    /** Ist irgendjemand im selben WLAN oder Hotspot? */
+    boolean anyInWifi() {
+        for (Node n : nodes.values()) if (!n.companion && inWifi(n)) return true;
+        return false;
+    }
 
     /** Ist das Geraet schon direkt ueber WLAN erreichbar? */
     boolean hasFastLink(int nodeId) {
@@ -192,7 +217,7 @@ final class Mesh {
     boolean hasSteadyFastLink(int nodeId) {
         Node n = nodes.get(nodeId);
         Link l = n == null ? null : fastLink(n);
-        return l != null && !shaky(n, l);
+        return l != null && !shaky(n, l.rank());
     }
 
     boolean hasAnyFastLink() {
@@ -200,27 +225,152 @@ final class Mesh {
         return false;
     }
 
-    /** Hat dieses Geraet unter allen direkt ueber WLAN verbundenen die kleinste Kennung? */
-    boolean isFirstOfFastGroup() {
-        for (Node n : nodes.values()) if (!n.companion && hasFastLink(n.id) && n.id < id) return false;
-        return true;
+    // ---- Absprache fuer Wi-Fi Direct ----
+
+    /** Handys, die auf irgendeinem Weg direkt zu hoeren sind. */
+    private List<Node> near() {
+        List<Node> out = new ArrayList<>();
+        for (Node n : nodes.values()) {
+            if (n.companion || n.watch) continue;
+            for (int r = 0; r < RANKS; r++) if (live(n, r) != null) {
+                out.add(n);
+                break;
+            }
+        }
+        return out;
     }
 
-    /** Dasselbe fuer Bluetooth-Nachbarn; null, wenn es keine gibt. */
-    Boolean isFirstOfSlowGroup() {
-        Boolean first = null;
-        for (Node n : nodes.values()) {
-            if (live(n, BLUETOOTH) != null && fastLink(n) == null && !n.companion) first = !Boolean.FALSE.equals(first) && id < n.id;
+    private boolean isSlow(Node n) { return live(n, BLUETOOTH) != null && fastLink(n) == null; }
+
+    /** Ist jemand nur ueber Bluetooth verbunden? */
+    boolean anySlow() {
+        for (Node n : near()) if (isSlow(n)) return true;
+        return false;
+    }
+
+    /** Soll dieses Geraet die Gruppe oeffnen (true) oder ihr beitreten? Null, solange niemand da ist, mit dem es sich absprechen kann. */
+    Boolean opens() { return anyInWifi() || anySlow() ? (Boolean) (opener() == id) : null; }
+
+    /** Alle, die ab diesem Geraet ohne Bluetooth zu erreichen sind, notfalls ueber andere; auch es selbst. */
+    private Set<Integer> group(int from) {
+        Set<Integer> out = new HashSet<>();
+        List<Integer> open = new ArrayList<>();
+        out.add(from);
+        open.add(from);
+        while (!open.isEmpty()) {
+            int at = open.remove(open.size() - 1);
+            for (Node o : nodes.values()) if (!o.companion && !o.watch && linked(at, o.id) && out.add(o.id)) open.add(o.id);
+            if (at != id && linked(at, id) && out.add(id)) open.add(id);
         }
-        return first;
+        return out;
+    }
+
+    private boolean linked(int a, int b) {
+        if (a == id) return hasFastLink(b);
+        if (b == id) return hasFastLink(a);
+        return hearsFast(a, b) && hearsFast(b, a);
+    }
+
+    private boolean hearsFast(int a, int b) {
+        Node n = nodes.get(a);
+        Map<Integer, Integer> w = n == null ? null : n.ways;
+        return w != null && (w.getOrDefault(b, 0) & (1 << WLAN | 1 << DIRECT)) != 0;
+    }
+
+    /** Uebernimmt das ein anderes Handy, das ohnehin schon ueber WLAN erreichbar ist? */
+    boolean served() {
+        int o = opener();
+        return o != id && group(id).contains(o);
+    }
+
+    /** Wer in dieser Runde schon eine Gruppe von Wi-Fi Direct offen hat, 0 ohne. */
+    private int hostOf(Set<Integer> group) {
+        int best = 0;
+        for (int i : group) {
+            Node n = nodes.get(i);
+            if ((i == id ? hosting : n != null && n.host) && (best == 0 || i < best)) best = i;
+        }
+        return best;
+    }
+
+    /** Hier kam nichts an, obwohl die Gruppe stand: Eine Weile soll ein anderer sie oeffnen. */
+    void avoidOpener() {
+        int o = opener();
+        if (o == id) return;
+        bad = o;
+        badSince = clock.getAsLong();
+    }
+
+    /** Wi-Fi Direct ist gerade beendet: nicht noch Sekunden ins Leere senden. */
+    synchronized void directEnded() {
+        for (Node n : nodes.values()) {
+            n.links.set(DIRECT, null);
+            n.heard.set(DIRECT, NEVER);
+        }
+    }
+
+    /** Gibt es daneben eine zweite Gruppe, der sich unsere anschliessen soll? Die mit der kleinsten Kennung bleibt. */
+    boolean shouldMove() {
+        Set<Integer> own = group(id);
+        int least = Collections.min(own);
+        for (Node n : near()) {
+            if (own.contains(n.id)) continue;
+            Set<Integer> other = group(n.id);
+            if (other.size() > 1 && Collections.min(other) < least && hostOf(other) != 0 && hostOf(other) != bad) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Wer Wi-Fi Direct fuer alle oeffnen soll: der Gastgeber der schon belebten Gruppe mit der kleinsten Kennung,
+     * sonst wer schon eine leere offen hat, sonst die kleinste Kennung.
+     */
+    int opener() {
+        List<Node> near = near();
+        Set<Integer> out = new HashSet<>();
+        if (bad != 0 && clock.getAsLong() - badSince > 90_000) bad = 0;
+        if (bad != 0) out.add(bad);
+        for (Node n : near) if (n.bad != 0) out.add(n.bad);
+        int key = 0, tag = 0;
+        for (int i = -1; i < near.size(); i++) {
+            Set<Integer> group = group(i < 0 ? id : near.get(i).id);
+            if (group.size() < 2) continue;
+            int k = Collections.min(group), t = hostOf(group);
+            if (t == 0) t = least(group, out);
+            if (t == 0 || out.contains(t) || tag != 0 && k >= key) continue;
+            key = k;
+            tag = t;
+        }
+        if (tag != 0) return tag;
+        Set<Integer> alone = new HashSet<>(), all = new HashSet<>();
+        all.add(id);
+        if (hosting) alone.add(id);
+        for (Node n : near) {
+            all.add(n.id);
+            if (n.host) alone.add(n.id);
+        }
+        if ((tag = least(alone, out)) == 0 && (tag = least(all, out)) == 0) tag = least(all, Collections.emptySet());
+        return tag == 0 ? id : tag;
+    }
+
+    /** Kleinste Kennung darunter, die eine Gruppe oeffnen kann; 0 ohne. */
+    private int least(Set<Integer> ids, Set<Integer> without) {
+        int best = 0;
+        for (int i : ids) {
+            Node n = nodes.get(i);
+            if (without.contains(i) || !(i == id ? ready : n != null && n.ready)) continue;
+            if (best == 0 || i < best) best = i;
+        }
+        return best;
     }
 
     private Link link(Node n) {
         long now = clock.getAsLong();
         // Bluetooth erst, wenn beide anderen ganz weg sind: Es reicht nicht so weit. Bei Aussetzern hilft es nur mit, siehe speak
-        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && now >= n.shakyUntil.get(r) && live(n, r) != null) return live(n, r);
-        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && live(n, r) != null) return live(n, r);
-        for (int r = 0; r < RANKS; r++) if (live(n, r) != null) return live(n, r);
+        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && confirmed(n, r) && !shaky(n, r) && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < BLUETOOTH; r++) if (now - n.heard.get(r) < FRESH && confirmed(n, r) && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < RANKS; r++) if (confirmed(n, r) && live(n, r) != null) return live(n, r);
+        for (int r = 0; r < RANKS; r++) if (live(n, r) != null) return live(n, r); // besser als nichts, etwa in der ersten Sekunde
         return null;
     }
 
@@ -236,10 +386,12 @@ final class Mesh {
         n.heard.set(r, now);
     }
 
-    /** Gehen auf dem benutzten Weg gerade Pakete verloren? */
-    private boolean shaky(Node n, Link used) {
+    /** Gehen auf diesem Weg gerade Pakete verloren, bei uns oder beim anderen? */
+    private boolean shaky(Node n, int rank) { return loses(n, rank) || (reported(n) >> rank + LOSES & 1) != 0; }
+
+    private boolean loses(Node n, int rank) {
         long now = clock.getAsLong();
-        return now - n.heard.get(used.rank()) > GAP || now < n.shakyUntil.get(used.rank());
+        return now - n.heard.get(rank) > GAP || now < n.shakyUntil.get(rank);
     }
 
     /**
@@ -250,7 +402,7 @@ final class Mesh {
         Link l = link(n);
         if (l == null) return;
         pass(p, l);
-        if (n.companion || !shaky(n, l)) return;
+        if (n.companion || !shaky(n, l.rank()) && confirmed(n, l.rank())) return;
         for (int r = 0; r < RANKS; r++) {
             Link other = live(n, r);
             if (other != null && other != l) pass(p, other);
@@ -271,6 +423,17 @@ final class Mesh {
         for (int i : ids) b.putInt(i);
         for (int c = 1; c <= Chat.CHANNELS; c++) b.putInt(chat.digest(c));
         emit(Packet.BEACON, b.put(n).array(), announce);
+        int count = 0;
+        ByteBuffer w = ByteBuffer.allocate(6 + MAX_NODES * 5).put((byte) 0);
+        for (Node o : nodes.values()) {
+            int mask = 0;
+            for (int r = 0; r < RANKS; r++) if (live(o, r) != null) mask |= 1 << r | (loses(o, r) ? 1 << r + LOSES : 0);
+            if (mask == 0) continue;
+            w.putInt(o.id).put((byte) mask);
+            count++;
+        }
+        w.put(0, (byte) count).putInt(bad).put((byte) ((ready ? 1 : 0) | (hosting ? 2 : 0)));
+        emit(Packet.WAYS, Arrays.copyOf(w.array(), w.position()), announce);
         if (version != null && ticks++ % 4 == 0) emit(Packet.VERSION, version, announce);
     }
 
@@ -383,6 +546,7 @@ final class Mesh {
             readBeacon(origin, p.payload, origin == via);
         }
         if (p.type == Packet.VERSION) readVersion(origin, p.payload);
+        if (p.type == Packet.WAYS) readWays(origin, p.payload);
         if (p.type == Packet.AUDIO && (p.flags & Packet.VOICE) != 0) {
             origin.talked = now;
             talkedOn.set(p.channel - 1, now);
@@ -436,6 +600,18 @@ final class Mesh {
         }
         String s = new String(payload, b.position(), Math.min(160, b.remaining()), StandardCharsets.UTF_8);
         if (!s.isEmpty()) n.name = s;
+    }
+
+    private static void readWays(Node n, byte[] payload) {
+        if (payload.length == 0 || payload[0] < 0 || payload.length < 6 + payload[0] * 5) return;
+        ByteBuffer b = ByteBuffer.wrap(payload);
+        Map<Integer, Integer> w = new HashMap<>();
+        for (int i = b.get(); i > 0; i--) w.put(b.getInt(), b.get() & 0xFF);
+        n.bad = b.getInt();
+        int flags = b.get();
+        n.ready = (flags & 1) != 0;
+        n.host = (flags & 2) != 0;
+        n.ways = w;
     }
 
     private static void readVersion(Node n, byte[] payload) {

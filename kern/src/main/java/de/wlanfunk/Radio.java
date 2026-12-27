@@ -21,9 +21,13 @@ import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 
 import java.io.IOException;
@@ -89,11 +93,12 @@ final class Radio {
 
     /** Eine lokale Schnittstelle: WLAN, Hotspot oder Wi-Fi Direct. */
     private static final class Subnet {
-        final int address, mask, own;
+        final int address, mask, own, index;
         final String name, text;
         final InetAddress broadcast;
         final boolean wifi, direct;
-        Subnet(InterfaceAddress a, String name, boolean wifi) {
+        Subnet(InterfaceAddress a, String name, int index, boolean wifi) {
+            this.index = index;
             mask = a.getNetworkPrefixLength() == 0 ? 0 : -1 << (32 - a.getNetworkPrefixLength());
             own = number(a.getAddress());
             address = own & mask;
@@ -359,11 +364,15 @@ final class Radio {
         NearbyLinks n = nearby;
         if (n == null) return null;
         long now = SystemClock.elapsedRealtime();
-        boolean shortRange = mesh.isFirstOfSlowGroup() != null && !mesh.hasAnyFastLink();
+        boolean shortRange = mesh.anySlow() && !mesh.hasAnyFastLink();
         if (!shortRange) onlyBluetooth = 0;
         else if (onlyBluetooth == 0) onlyBluetooth = now;
+        if (shielded && !mesh.hasAnyFastLink() && (shortRange || mesh.all().isEmpty()))
+            return "Auf diesem Handy läuft ein VPN. Es kann die Verbindung blockieren: Schalte es aus oder nimm WLAN-Funk davon aus.";
         if (direct == null) return n.hint();
         if (!isWifiOn()) return "Schalte WLAN ein, auch wenn kein Netz da ist. Sonst reicht der Funk nur etwa 10 m. Hier antippen.";
+        String other = directProblem() ? direct.foreign() : null;
+        if (other != null) return other + " belegt Wi-Fi Direct. Beende sie ganz und tippe dann hier, sonst reicht der Funk nur etwa 10 m.";
         if (directProblem()) return "Etwas blockiert die weite Verbindung (Wi-Fi Direct), etwa ein Hotspot oder Quick Share. Schalte beides aus und tippe dann hier. Fragt Android, ob es etwas ausschalten soll, wähle „Ausschalten“.";
         if (n.hint() != null || !shortRange || now - onlyBluetooth < 45_000) return n.hint();
         return "Nur über Bluetooth verbunden, das reicht etwa 10 m. Bleibt kurz nah beieinander, Wi-Fi Direct wird aufgebaut."
@@ -468,6 +477,7 @@ final class Radio {
             if (watch) manageWifi();
             scanInterfaces();
             if (!watch) watchSignal();
+            if (round % 3 == 0) shielded = vpn();
             List<Mesh.Link> to = announceLinks();
             // Manche Router verschlucken Rundrufe: dann jede Adresse des Netzes einzeln ansprechen
             if (round % 10 == 3 && !mesh.hasAnyFastLink()) for (Subnet s : subnets) to.addAll(everyone(s));
@@ -500,6 +510,7 @@ final class Radio {
         b.append("WLAN: ").append(!wifiManager.isWifiEnabled() ? "ausgeschaltet" : wifi == null ? "nicht verbunden" : wifiName)
                 .append(wifiRequest != null ? ", angefordert" : "").append('\n');
         if (signal < 0) b.append("WLAN-Empfang ").append(signal).append(" dBm").append(weakSince != 0 ? ", schwach" : "").append('\n');
+        if (shielded) b.append("VPN: an\n");
         for (Contact c : everyone()) b.append(c.name).append(": ").append(c.way.isEmpty() ? c.relays + " Relais" : c.way).append('\n');
         for (Subnet s : subnets) b.append("Netz ").append(s.name).append(": ").append(s.text).append('\n');
         b.append("Gesendet ").append(sent).append(", empfangen WLAN ").append(wifiIn).append(", direkt ").append(localIn)
@@ -524,7 +535,7 @@ final class Radio {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (InterfaceAddress a : ni.getInterfaceAddresses())
                     if (a.getAddress() instanceof Inet4Address && a.getBroadcast() != null) {
-                        Subnet s = new Subnet(a, ni.getName(), ni.getName().equals(wifiName));
+                        Subnet s = new Subnet(a, ni.getName(), ni.getIndex(), ni.getName().equals(wifiName));
                         found.add(s.wifi ? 0 : found.size(), s);
                     }
             }
@@ -536,20 +547,54 @@ final class Radio {
 
     private void send(byte[] data, InetAddress to) {
         boolean viaWifi = wifi != null;
+        int index = 0;
         for (Subnet s : subnets)
             if (s.contains(to)) {
                 viaWifi = s.wifi;
+                index = s.index;
                 break;
             }
         DatagramSocket socket = viaWifi ? wifiSocket : localSocket;
         if (socket == null) return;
         try {
-            socket.send(new DatagramPacket(data, data.length, to, PORT));
+            DatagramPacket d = new DatagramPacket(data, data.length, to, PORT);
+            if (viaWifi) socket.send(d);
+            else synchronized (steering) {
+                steer(socket, index);
+                socket.send(d);
+            }
             sent.incrementAndGet();
         } catch (IOException e) {
             // Kein erneuter Versuch: verlorene Pakete werden als kurze Stille wiedergegeben
             lastError = "Senden an " + to.getHostAddress() + ": " + e.getMessage();
         }
+    }
+
+    private final Object steering = new Object();
+    private DatagramSocket steered;
+    private int steeredTo;
+
+    /** Legt die Schnittstelle fest. Sonst schickt Android die Pakete bei laufendem VPN dorthin statt ins Wi-Fi Direct: Man hoert dann alle, wird aber nicht gehoert. */
+    private void steer(DatagramSocket socket, int index) {
+        if (socket == steered && index == steeredTo) return;
+        steered = socket;
+        steeredTo = index;
+        try (ParcelFileDescriptor f = ParcelFileDescriptor.fromDatagramSocket(socket)) {
+            Os.setsockoptInt(f.getFileDescriptor(), OsConstants.IPPROTO_IP, 50, Integer.reverseBytes(index)); // IP_UNICAST_IF, will die Nummer in Netzreihenfolge
+        } catch (IOException | ErrnoException | RuntimeException e) {
+            Log.w("wlanfunk", "Schnittstelle " + index + ": " + e);
+        }
+    }
+
+    /** Laeuft hier ein VPN? Die meisten lassen Apps nichts empfangen, was nicht durch sie hindurch kam, auch nicht aus dem WLAN. */
+    private volatile boolean shielded;
+    @SuppressWarnings("deprecation") // einen Ersatz ohne staendiges Mithoeren gibt es nicht
+    private boolean vpn() {
+        for (Network n : connectivity.getAllNetworks()) {
+            NetworkCapabilities c = connectivity.getNetworkCapabilities(n);
+            if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
     }
 
     /** Sind alle bekannten Geraete im selben WLAN oder Hotspot, bei gutem Empfang? Dann ist Wi-Fi Direct unnoetig. */
@@ -587,15 +632,23 @@ final class Radio {
     }
 
     /** Das App-Fenster ist nicht mehr oben. */
-    void focusLost() {
+    void focusLost(long when) {
         Direct d = direct;
-        if (d != null) d.focusLost();
+        if (d != null) d.focusLost(when);
     }
 
     /** Verhindert etwa Quick Share die weite Verbindung? Solange eine steht, ist es kein Problem. */
     boolean directProblem() {
         Direct d = direct;
         return d != null && d.problem() && !mesh.hasAnyFastLink();
+    }
+
+    /** Was die weite Verbindung blockiert und was dagegen hilft. */
+    String blocker() {
+        Direct d = direct;
+        String other = d == null ? null : d.foreign();
+        return other != null ? other + " belegt Wi-Fi Direct. Beende sie ganz"
+                : "Etwas belegt das WLAN-Modul, etwa ein Hotspot oder Quick Share. Schalte beides aus";
     }
 
     void retryDirect() {

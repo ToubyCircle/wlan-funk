@@ -1,5 +1,6 @@
 package de.wlanfunk;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -7,10 +8,14 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.View;
+import android.view.inspector.WindowInspector;
 import android.widget.Toast;
 
 import java.io.File;
@@ -70,7 +75,17 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (!focus && RadioService.radio != null) RadioService.radio.focusLost();
+        // Nur ein fremdes Fenster zaehlt, kein eigener Dialog und nicht das Verlassen der App
+        long when = SystemClock.elapsedRealtime();
+        if (!focus && Build.VERSION.SDK_INT >= 29) handler.postDelayed(() -> {
+            if (RadioService.radio != null && RadioService.visible && !ownFocus()) RadioService.radio.focusLost(when);
+        }, 400);
+    }
+
+    @TargetApi(29)
+    private static boolean ownFocus() {
+        for (View v : WindowInspector.getGlobalWindowViews()) if (v.hasWindowFocus()) return true;
+        return false;
     }
 
     /** Holt die neueste Version vom Handy, das sie hat, und installiert sie; auch nach einem Fehlversuch erneut. */

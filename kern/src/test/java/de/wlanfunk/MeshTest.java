@@ -108,7 +108,7 @@ public class MeshTest {
     @Test public void noForwardingWhenAllHearEachOther() {
         build(5, "0-1", "0-2", "0-3", "0-4", "1-2", "1-3", "1-4", "2-3", "2-4", "3-4");
         talk(100);
-        assertEquals(100 * 4 + 2 * 5 * 4, sent); // Ton plus Kennungen
+        assertEquals(100 * 4 + 2 * 2 * 5 * 4, sent); // Ton plus Kennungen
     }
 
     @Test public void ringDoesNotLoop() {
@@ -225,6 +225,108 @@ public class MeshTest {
         threeWays(20);
         double heard = threeWays(60);
         assertTrue("angekommen " + heard, heard > 0.88);
+    }
+
+    /** Mehrere Handys mit allen drei Wegen; cut sperrt einzelne: "0>1/1" heisst, 1 hoert 0 nicht ueber Wi-Fi Direct. */
+    private final Set<String> cut = new HashSet<>();
+
+    private Mesh.Link part(int from, int to, int rank) {
+        return links.computeIfAbsent(from + ">" + to + "/" + rank, k -> new Mesh.Link() {
+            @Override public int rank() { return rank; }
+            @Override public void send(byte[] d) { if (!cut.contains(k)) air.add(() -> net.get(to).receive(d, 0, d.length, part(to, from, rank))); }
+        });
+    }
+
+    private void cut(int a, int b, int rank) {
+        cut.add(a + ">" + b + "/" + rank);
+        cut.add(b + ">" + a + "/" + rank);
+    }
+
+    private void crowd(int devices, int seconds) {
+        for (int i = net.size(); i < devices; i++) {
+            net.add(new Mesh(100 + i, i, "N" + i, 1, () -> now));
+            net.get(i).ready = true;
+        }
+        for (int t = 0; t < seconds; t++, now += 1000)
+            for (int i = 0; i < devices; i++) {
+                List<Mesh.Link> to = new ArrayList<>();
+                for (int j = 0; j < devices; j++) for (int r = 0; r < 3; r++) if (i != j) to.add(part(i, j, r));
+                net.get(i).tick(to);
+                deliver();
+            }
+    }
+
+    private void offWifi(int devices) { for (int i = 0; i < devices; i++) for (int j = 0; j < i; j++) cut(i, j, Mesh.WLAN); }
+
+    @Test public void oneWayLinkIsNotTrusted() {
+        offWifi(2);
+        cut.add("0>1/1"); // 1 hoert ueber Wi-Fi Direct nichts von 0, umgekehrt schon
+        crowd(2, 5);
+        Mesh a = net.get(0), b = net.get(1);
+        assertTrue(!a.hasAnyFastLink() && !b.hasAnyFastLink());
+        assertEquals(Mesh.BLUETOOTH, a.rank(a.all().get(0)));
+        assertEquals(Boolean.TRUE, a.opens());
+        assertEquals(Boolean.FALSE, b.opens());
+        a.hosting = true;
+        crowd(2, 2);
+        b.avoidOpener(); // beigetreten, aber nichts gehoert: jetzt oeffnet der andere
+        crowd(2, 2);
+        assertEquals(Boolean.FALSE, a.opens());
+        assertEquals(Boolean.TRUE, b.opens());
+        a.hosting = false;
+        b.hosting = true;
+        cut.remove("0>1/1");
+        crowd(2, 5);
+        assertEquals(Mesh.DIRECT, a.rank(a.all().get(0)));
+        assertTrue(a.hasAnyFastLink() && b.hasAnyFastLink());
+    }
+
+    @Test public void newcomerJoinsTheLivingGroup() {
+        offWifi(4);
+        for (int i = 1; i < 4; i++) cut(0, i, Mesh.DIRECT);
+        net.clear();
+        crowd(4, 1);
+        net.get(2).hosting = true;
+        net.get(0).hosting = true; // hat die kleinste Kennung und schon selbst eine geoeffnet, aber niemand ist darin
+        crowd(4, 5);
+        assertEquals(Boolean.FALSE, net.get(0).opens());
+        assertEquals(Boolean.TRUE, net.get(2).opens());
+        for (Mesh m : net) assertTrue(!m.shouldMove());
+    }
+
+    @Test public void phoneThatCannotOpenIsSkipped() {
+        offWifi(2);
+        cut(0, 1, Mesh.DIRECT);
+        crowd(2, 1);
+        net.get(0).ready = false;
+        crowd(2, 4);
+        assertEquals(Boolean.FALSE, net.get(0).opens());
+        assertEquals(Boolean.TRUE, net.get(1).opens());
+    }
+
+    @Test public void twoGroupsMerge() {
+        offWifi(4);
+        for (int i = 0; i < 2; i++) for (int j = 2; j < 4; j++) cut(i, j, Mesh.DIRECT);
+        crowd(4, 1);
+        net.get(1).hosting = net.get(3).hosting = true;
+        crowd(4, 5);
+        assertTrue(!net.get(0).shouldMove() && !net.get(1).shouldMove());
+        assertTrue(net.get(2).shouldMove() && net.get(3).shouldMove());
+        net.get(3).hosting = false;
+        cut(2, 3, Mesh.DIRECT);
+        crowd(4, 6);
+        assertEquals(Boolean.FALSE, net.get(2).opens());
+        assertEquals(Boolean.FALSE, net.get(3).opens());
+        assertEquals(Boolean.TRUE, net.get(1).opens());
+    }
+
+    @Test public void endedDirectSwitchesAtOnce() {
+        offWifi(2);
+        crowd(2, 5);
+        Mesh a = net.get(0);
+        assertEquals(Mesh.DIRECT, a.rank(a.all().get(0)));
+        a.directEnded();
+        assertEquals(Mesh.BLUETOOTH, a.rank(a.all().get(0)));
     }
 
     /** Holt eine App und liefert die noetigen Sekunden, -1 bei Abbruch. */
@@ -461,7 +563,7 @@ public class MeshTest {
         assertEquals(chat(0, 1), chat(1, 1));
         sent = 0;
         seconds(5);
-        assertEquals(10, sent); // nur noch Kennungen
+        assertEquals(20, sent); // nur noch Kennungen und Wege
     }
 
     @Test public void historyIsNotSentByEveryone() {
@@ -471,7 +573,7 @@ public class MeshTest {
         sent = 0;
         seconds(5);
         assertEquals(30, net.get(5).chat.count(1));
-        assertTrue("Pakete: " + sent, sent < 5 * 30 + 30 * 3 + 60);
+        assertTrue("Pakete: " + sent, sent < 2 * 5 * 30 + 30 * 3 + 60);
     }
 
     @Test public void busyChannelIsVisibleElsewhere() {
@@ -522,7 +624,7 @@ public class MeshTest {
 
     @Test public void companionDoesNotSteerWifiDirect() {
         buildWatch("1-2");
-        assertEquals(null, net.get(1).isFirstOfSlowGroup());
+        assertEquals(null, net.get(1).opens());
         assertTrue(!net.get(1).hasAnyFastLink());
         assertEquals(0, net.get(1).onOtherChannels());
         net.get(2).sound(new byte[Adpcm.SIZE]);
