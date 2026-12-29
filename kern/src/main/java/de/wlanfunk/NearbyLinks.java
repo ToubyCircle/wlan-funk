@@ -298,8 +298,8 @@ final class NearbyLinks {
             Attempt a = pending.remove(endpoint);
             int code = result.getStatus().getStatusCode();
             note(result.getStatus().isSuccess() ? "verbunden" : "Verbindung abgelehnt: " + code + " " + ConnectionsStatusCodes.getStatusCodeString(code));
-            if (closed || !result.getStatus().isSuccess()) return;
-            if (a == null) {
+            if (!result.getStatus().isSuccess()) return;
+            if (closed || a == null) {
                 client.disconnectFromEndpoint(endpoint); // zu spaet, der Versuch war schon aufgegeben
                 return;
             }
