@@ -1,6 +1,7 @@
 package de.wlanfunk;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
@@ -81,8 +82,22 @@ final class Transfer {
         }
     }
 
+    /**
+     * Wer die Datei gerade liefern kann: War das Geraet laenger weg oder hat es die App neu gestartet, fuehrt das Mesh es als neues,
+     * und auch jedes andere Handy mit derselben Version hilft weiter.
+     */
+    private Mesh.Node provider() {
+        List<Mesh.Node> all = mesh.all();
+        if (all.contains(source) && mesh.rank(source) >= 0) return source;
+        Mesh.Node best = null;
+        for (Mesh.Node n : all)
+            if (!n.watch && n.version == code && mesh.rank(n) >= 0 && (best == null || mesh.rank(n) < mesh.rank(best))) best = n;
+        return best == null ? source : best;
+    }
+
     private void request() {
         asked = clock.getAsLong();
+        source = provider();
         int rank = mesh.rank(source), most = rank == Mesh.BLUETOOTH ? SLOW : FAST, count = 0;
         if (rank < 0) return; // gerade nicht erreichbar, spaeter weiter
         if (got == null) count = 1; // das erste Stueck verraet die Groesse

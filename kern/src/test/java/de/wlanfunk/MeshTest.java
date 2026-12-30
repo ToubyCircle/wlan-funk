@@ -375,6 +375,44 @@ public class MeshTest {
         assertTrue("Sekunden: " + seconds, seconds > 0 && seconds < 120);
     }
 
+    /** Mitten im Laden ist das andere Handy acht Sekunden weg und kommt zurueck, mit derselben oder nach einem Neustart mit neuer Kennung. */
+    @Test public void updateGoesOnAfterAGapOrARestart() throws Exception {
+        for (boolean restart : new boolean[] {false, true}) {
+            net.clear();
+            air.clear();
+            two();
+            quality[0] = quality[1] = quality[2] = 0.7;
+            byte[] apk = new byte[421_337];
+            random.nextBytes(apk);
+            new Transfer(net.get(0), () -> now).offer(apk, 60);
+            net.get(0).setVersion(60, "12.60", false);
+            Transfer t = new Transfer(net.get(1), () -> now);
+            for (int i = 0; i < 12; i++, now += 1000) beacons();
+            t.fetch(net.get(1).all().get(0));
+            byte[] done = null;
+            int gone = -1;
+            for (int i = 0; i < 1600 && done == null; i++, now += 50) {
+                if (gone < 0 && t.percent() >= 20) {
+                    gone = i;
+                    quality[0] = quality[1] = quality[2] = 0;
+                }
+                if (gone >= 0 && i == gone + 160) {
+                    quality[0] = quality[1] = quality[2] = 0.7;
+                    if (restart) {
+                        net.set(0, new Mesh(777, 0, "N0", 1, () -> now));
+                        net.get(0).setVersion(60, "12.60", false);
+                        new Transfer(net.get(0), () -> now).offer(apk, 60);
+                    }
+                }
+                if (i % 20 == 0) beacons();
+                done = t.step();
+                for (int n = air.size(); n > 0; n--) air.poll().run();
+            }
+            assertArrayEquals(apk, done);
+            assertTrue(gone >= 0);
+        }
+    }
+
     @Test public void updateGivesUpWithoutConnection() throws Exception {
         two();
         Transfer t = new Transfer(net.get(1), () -> now);
